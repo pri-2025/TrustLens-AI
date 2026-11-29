@@ -192,7 +192,10 @@ src/
 public/
   manifest.json    # Chrome Extension Manifest V3
 dist/              # Production build (load as unpacked extension)
-PHASE1_REPORT.md   # Detailed Phase 1 technical report
+docs/
+  NOTES.md         # Phase 0 architecture research and verification notes
+  PHASE1_REPORT.md # Detailed Phase 1 technical report
+  PHASE2_REPORT.md # Detailed Phase 2 technical report
 ```
 
 ## License
