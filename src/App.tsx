@@ -245,12 +245,12 @@ Answer in 2 concise sentences:
     try {
       trace.push({
         step: "Cloud Inference (Gemini Developer API)",
-        detail: "Sending request to cloud model (gemini-2.0-flash)...",
+        detail: "Sending request to cloud model (gemini-3.8-flash)...",
         status: "info"
       });
 
       // 2. Invoke Firebase AI Logic in ONLY_IN_CLOUD mode
-      const cloudModel = getCloudGenerativeModel("gemini-2.0-flash");
+      const cloudModel = getCloudGenerativeModel("gemini-3.8-flash");
 
       const prompt = `You are a privacy-first scam analysis assistant. 
 Analyze this message for fraud indicators:

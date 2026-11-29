@@ -7,7 +7,13 @@ import {
   type AI,
   type GenerativeModel
 } from "firebase/ai";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from "firebase/app-check";
+
+// Configure App Check debug token BEFORE any App Check initialization
+if (typeof self !== "undefined" && import.meta.env.DEV) {
+  (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN =
+    import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || true;
+}
 
 // Read Firebase Web configuration from Vite environment variables
 const firebaseConfig = {
@@ -23,7 +29,46 @@ const firebaseConfig = {
 // Singleton instances
 let appInstance: FirebaseApp | null = null;
 let aiInstance: AI | null = null;
-let appCheckInitialized = false;
+let appCheckInstance: any = null;
+
+/**
+ * Initializes App Check exactly once before any cloud requests.
+ * Uses the official debug provider in development (preserving enforcement on Google's backend)
+ * and reCAPTCHA Enterprise in production.
+ */
+export function ensureAppCheckInitialized(app: FirebaseApp) {
+  if (appCheckInstance || typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    if (import.meta.env.DEV) {
+      // In development: Use official debug provider.
+      // The SDK intercepts token requests when self.FIREBASE_APPCHECK_DEBUG_TOKEN is active.
+      appCheckInstance = initializeAppCheck(app, {
+        provider: new CustomProvider({
+          getToken: () => Promise.reject(new Error("Debug provider intercepts token exchange"))
+        }),
+        isTokenAutoRefreshEnabled: true
+      });
+      console.log("[TrustLens] Firebase App Check initialized in Development Debug Mode.");
+    } else {
+      // In production: Enforce reCAPTCHA Enterprise attestation
+      const recaptchaKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+      if (!recaptchaKey) {
+        console.warn("[TrustLens] Missing VITE_RECAPTCHA_SITE_KEY for production App Check.");
+        return;
+      }
+      appCheckInstance = initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(recaptchaKey),
+        isTokenAutoRefreshEnabled: true
+      });
+      console.log("[TrustLens] Firebase App Check initialized with ReCaptchaEnterpriseProvider.");
+    }
+  } catch (err) {
+    console.warn("[TrustLens] App Check initialization warning:", err);
+  }
+}
 
 export function getFirebaseApp(): FirebaseApp {
   if (!appInstance) {
@@ -39,24 +84,8 @@ export function getFirebaseApp(): FirebaseApp {
       appInstance = initializeApp(firebaseConfig);
     }
 
-    // Initialize App Check for development & browser environments
-    if (!appCheckInitialized && typeof window !== "undefined") {
-      try {
-        if (import.meta.env.DEV) {
-          (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN =
-            import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || true;
-        }
-
-        const recaptchaKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY || "dev-placeholder-key";
-        initializeAppCheck(appInstance, {
-          provider: new ReCaptchaEnterpriseProvider(recaptchaKey),
-          isTokenAutoRefreshEnabled: true
-        });
-        appCheckInitialized = true;
-      } catch (e) {
-        console.warn("App Check initialization notice:", e);
-      }
-    }
+    // Ensure App Check is initialized immediately with the app instance
+    ensureAppCheckInitialized(appInstance);
   }
   return appInstance;
 }
@@ -86,14 +115,23 @@ export function getLocalGenerativeModel(): GenerativeModel {
  * Creates a cloud-only generative model instance.
  * Enforces InferenceMode.ONLY_IN_CLOUD via inCloudParams.
  */
-export function getCloudGenerativeModel(modelName = "gemini-2.0-flash"): GenerativeModel {
+export function getCloudGenerativeModel(modelName = "gemini-3.8-flash"): GenerativeModel {
   const ai = getAIService();
-  return getGenerativeModel(ai, {
-    mode: InferenceMode.ONLY_IN_CLOUD,
-    inCloudParams: {
-      model: modelName
+  return getGenerativeModel(
+    ai,
+    {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: modelName,
+        generationConfig: {
+          maxOutputTokens: 200
+        }
+      }
+    },
+    {
+      timeout: 30000 // 30s timeout to prevent 3-minute hanging
     }
-  });
+  );
 }
 
 export type NanoReadinessStatus =
