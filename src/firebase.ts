@@ -7,7 +7,7 @@ import {
   type AI,
   type GenerativeModel
 } from "firebase/ai";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from "firebase/app-check";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 // Configure App Check debug token BEFORE any App Check initialization
 if (typeof self !== "undefined" && import.meta.env.DEV) {
@@ -43,15 +43,24 @@ export function ensureAppCheckInitialized(app: FirebaseApp) {
 
   try {
     if (import.meta.env.DEV) {
-      // In development: Use official debug provider.
-      // The SDK intercepts token requests when self.FIREBASE_APPCHECK_DEBUG_TOKEN is active.
+      // In development the global self.FIREBASE_APPCHECK_DEBUG_TOKEN flag is set above.
+      // Firebase's SDK debug-mode is ONLY triggered automatically when a first-party
+      // provider (ReCaptchaEnterpriseProvider) is used. With a CustomProvider the debug
+      // interception is skipped and the token exchange never happens → 401.
+      // Solution: use ReCaptchaEnterpriseProvider with a placeholder key. In debug mode
+      // the SDK ignores the reCAPTCHA attestation and exchanges the registered UUID
+      // debug token for a real App Check JWT instead.
+      const devKey =
+        import.meta.env.VITE_RECAPTCHA_SITE_KEY ||
+        "debug-placeholder-key-not-used-in-dev";
       appCheckInstance = initializeAppCheck(app, {
-        provider: new CustomProvider({
-          getToken: () => Promise.reject(new Error("Debug provider intercepts token exchange"))
-        }),
+        provider: new ReCaptchaEnterpriseProvider(devKey),
         isTokenAutoRefreshEnabled: true
       });
-      console.log("[TrustLens] Firebase App Check initialized in Development Debug Mode.");
+      console.log(
+        "[TrustLens] Firebase App Check initialized in Development Debug Mode. " +
+        "Registered debug UUID will be exchanged for a real App Check JWT."
+      );
     } else {
       // In production: Enforce reCAPTCHA Enterprise attestation
       const recaptchaKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
@@ -115,7 +124,7 @@ export function getLocalGenerativeModel(): GenerativeModel {
  * Creates a cloud-only generative model instance.
  * Enforces InferenceMode.ONLY_IN_CLOUD via inCloudParams.
  */
-export function getCloudGenerativeModel(modelName = "gemini-3.8-flash"): GenerativeModel {
+export function getCloudGenerativeModel(modelName = "gemini-2.0-flash-lite"): GenerativeModel {
   const ai = getAIService();
   return getGenerativeModel(
     ai,
@@ -129,7 +138,7 @@ export function getCloudGenerativeModel(modelName = "gemini-3.8-flash"): Generat
       }
     },
     {
-      timeout: 30000 // 30s timeout to prevent 3-minute hanging
+      timeout: 15000 // 15s per attempt — allows 3 retries within ~45s total
     }
   );
 }

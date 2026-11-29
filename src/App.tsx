@@ -242,16 +242,92 @@ Answer in 2 concise sentences:
       status: "skipped"
     });
 
+    // Helper: sleep for ms milliseconds
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+    // Model cascade: try lighter models first, fall back to heavier ones.
+    // Each is tried up to maxAttempts times before moving to the next.
+    const MODEL_CASCADE = ["gemini-2.0-flash-lite", "gemini-2.0-flash", "gemini-3.8-flash"];
+
+    // Helper: retry generateContent on transient errors (5xx / timeout / demand)
+    async function generateWithRetry(
+      modelName: string,
+      prompt: string,
+      maxAttempts = 2
+    ) {
+      let lastErr: any;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const model = getCloudGenerativeModel(modelName);
+          return await model.generateContent(prompt);
+        } catch (err: any) {
+          lastErr = err;
+          const msg: string = err?.message || String(err);
+          const isTransient =
+            msg.includes("500") ||
+            msg.includes("503") ||
+            msg.includes("high demand") ||
+            msg.includes("try again") ||
+            msg.toLowerCase().includes("timeout") ||
+            msg.includes("Timeout");
+          if (isTransient && attempt < maxAttempts) {
+            const backoff = attempt * 4000; // 4s between retries
+            trace.push({
+              step: `Cloud Inference (Attempt ${attempt}/${maxAttempts})`,
+              detail: `Transient error on ${modelName} — retrying in ${backoff / 1000}s…`,
+              status: "warning"
+            });
+            setAnalysisResult((prev) =>
+              prev ? { ...prev, trace: [...trace] } : null
+            );
+            await sleep(backoff);
+          } else {
+            throw err;
+          }
+        }
+      }
+      throw lastErr;
+    }
+
+    // Try each model in the cascade until one succeeds
+    async function generateWithCascade(prompt: string) {
+      let lastErr: any;
+      for (const modelName of MODEL_CASCADE) {
+        try {
+          trace.push({
+            step: "Cloud Inference (Gemini Developer API)",
+            detail: `Sending request to cloud model (${modelName})…`,
+            status: "info"
+          });
+          setAnalysisResult((prev) =>
+            prev ? { ...prev, trace: [...trace] } : null
+          );
+          return { result: await generateWithRetry(modelName, prompt, 2), modelName };
+        } catch (err: any) {
+          lastErr = err;
+          const msg: string = err?.message || String(err);
+          // Only cascade on transient / overload errors; hard errors (401, 404) stop immediately
+          const shouldCascade =
+            msg.includes("500") ||
+            msg.includes("503") ||
+            msg.toLowerCase().includes("timeout") ||
+            msg.includes("high demand") ||
+            msg.includes("try again");
+          if (!shouldCascade) throw err;
+          trace.push({
+            step: `Model ${modelName} unavailable`,
+            detail: `Cascading to next available model…`,
+            status: "warning"
+          });
+          setAnalysisResult((prev) =>
+            prev ? { ...prev, trace: [...trace] } : null
+          );
+        }
+      }
+      throw lastErr;
+    }
+
     try {
-      trace.push({
-        step: "Cloud Inference (Gemini Developer API)",
-        detail: "Sending request to cloud model (gemini-3.8-flash)...",
-        status: "info"
-      });
-
-      // 2. Invoke Firebase AI Logic in ONLY_IN_CLOUD mode
-      const cloudModel = getCloudGenerativeModel("gemini-3.8-flash");
-
       const prompt = `You are a privacy-first scam analysis assistant. 
 Analyze this message for fraud indicators:
 """
@@ -261,7 +337,8 @@ Answer in 2 concise sentences:
 1. Risk assessment (High Risk, Suspicious, or Low Indicators).
 2. Key reason and immediate recommendation.`;
 
-      const result = await cloudModel.generateContent(prompt);
+      // Try models in cascade: gemini-2.0-flash-lite → gemini-2.0-flash → gemini-3.8-flash
+      const { result, modelName: usedModel } = await generateWithCascade(prompt);
       const endTime = performance.now();
       const durationMs = Math.round(endTime - startTime);
 
@@ -270,7 +347,7 @@ Answer in 2 concise sentences:
 
       trace.push({
         step: "Cloud Inference Complete",
-        detail: `Completed via Cloud Gemini Developer API in ${durationMs}ms (Source: ${inferenceSource})`,
+        detail: `Completed via ${usedModel} in ${durationMs}ms (Source: ${inferenceSource})`,
         status: "success"
       });
 
