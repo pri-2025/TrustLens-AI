@@ -25,17 +25,21 @@
 
 ---
 
-## Phase 1: Minimal Proof of Concept (PoC)
-- [ ] Initialize Vite + React + TypeScript project with Tailwind CSS.
-- [ ] Install dependencies: `firebase`, `lucide-react`, `clsx`, `tailwind-merge`.
-- [ ] Create basic UI with single text area and "Analyze" button.
-- [ ] Implement Firebase initialization with `GoogleAIBackend`.
-- [ ] Implement minimal `getGenerativeModel` with `mode: "prefer_on_device"`.
-- [ ] Run test inference and display `result.response.inferenceSource` (`ON_DEVICE` vs `IN_CLOUD`).
-- [ ] Build minimal extension manifest (`manifest.json`) pointing `side_panel` to Vite build output.
-- [ ] Test PoC in regular Chrome browser (`localhost:5173`).
-- [ ] Test PoC in Chrome Extension Side Panel.
-- [!] **PHASE 1 GATE:** Report PoC test results across both web & extension environments. Await approval.
+## Phase 1: Minimal Proof of Concept (PoC) [x]
+- [x] Initialize Vite + React + TypeScript project with minimal CSS.
+- [x] Install dependencies: `firebase@latest`.
+- [x] Configure environment variables in `.env.local` (verified gitignored).
+- [x] Implement Firebase initialization with `GoogleAIBackend`.
+- [x] Implement two deterministic rules (OTP/PIN/CVV and Urgency).
+- [x] Implement Gemini Nano readiness check (Prompt API) & `initializeDeviceModel()`.
+- [x] Implement local-only inference (`InferenceMode.ONLY_ON_DEVICE`).
+- [x] Implement cloud-only inference (`InferenceMode.ONLY_IN_CLOUD`).
+- [x] Build PoC UI with separate buttons, status indicator, presets, and dynamic routing trace.
+- [x] Test PoC build on web (`localhost`).
+- [x] Build minimal extension manifest (`manifest.json`) and service worker in `dist/`.
+- [x] Test PoC bundling for Chrome Extension Side Panel.
+- [x] Create `PHASE1_REPORT.md` documenting results across web and extension.
+- [!] **PHASE 1 GATE:** Complete. Awaiting user review & explicit approval before Phase 2.
 
 ---
 

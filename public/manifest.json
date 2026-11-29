@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "TrustLens AI — Scam Detector",
+  "version": "0.1.0",
+  "description": "Privacy-first scam message analysis using Firebase AI Logic and Gemini Nano.",
+  "permissions": [
+    "sidePanel",
+    "contextMenus"
+  ],
+  "action": {
+    "default_title": "Open TrustLens AI Side Panel"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}
