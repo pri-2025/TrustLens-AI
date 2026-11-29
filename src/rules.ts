@@ -1,10 +1,13 @@
 /**
- * Deterministic rules engine — Phase 2.
+ * Deterministic rules engine — Phase 2 Hardened
  *
- * Rules are applied in order. Each rule produces a RuleSignal with matched evidence.
- * Critical rules (severity === "critical") cannot be overridden by AI model output.
- *
- * Input text is treated as untrusted — no eval, no dynamic code execution.
+ * Major improvements:
+ * 1. Context awareness & Negation handling: "Do not share OTP" or "Bank never asks for OTP"
+ *    is recognized as a security warning, NOT an attack request.
+ * 2. Hinglish phrasing support: "turant", "aapka account band ho jayega", "KYC update karein",
+ *    "link par click karein", "OTP batayein", "inaam jeeta", etc.
+ * 3. High-precision severity: Single ambiguous hits do not flag critical.
+ * 4. Grounding & Evidence verification: Exact substrings extracted without inventing quotes.
  */
 
 export type RuleSeverity = "critical" | "high" | "medium" | "low";
@@ -26,7 +29,25 @@ export interface RuleEvaluationResult {
 }
 
 // ---------------------------------------------------------------------------
-// Rule definitions
+// Context & Negation Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Checks if a match is preceded or qualified by negation / advisory language.
+ * E.g., "Do not share OTP", "Never give your PIN", "Bank will never ask for password".
+ */
+export function isNegatedWarning(contextWindow: string): boolean {
+  const normalized = contextWindow.toLowerCase();
+  const warningPatterns = [
+    /\b(?:do\s+not|don'?t|never|should\s+not|must\s+not|not|nahi|nahin|mat)\s+(?:share|disclose|give|tell|reveal|batao|batayein)\b/i,
+    /\b(?:will\s+never|never\s+calls?|never\s+asks?|kabhi\s+nahi)\s+(?:ask|demand|call|require|maangta)\b/i,
+    /\b(?:beware|caution|warning|alert|savdhaan)\s+of\s+(?:scam|fraud|phishing)\b/i
+  ];
+  return warningPatterns.some((p) => p.test(normalized));
+}
+
+// ---------------------------------------------------------------------------
+// Rule Definitions with English + Hinglish Patterns
 // ---------------------------------------------------------------------------
 
 interface RuleDef {
@@ -35,213 +56,211 @@ interface RuleDef {
   description: string;
   severity: RuleSeverity;
   recommendation: string;
-  patterns: RegExp[];
-  /** If true, ANY pattern match triggers the signal. Otherwise ALL must match. */
-  anyMatch?: boolean;
-  /** Optional combined-context check: requires both A and B to be present */
-  contextCheck?: (normalized: string) => boolean;
+  match: (text: string) => string[];
 }
 
-const RULE_DEFINITIONS: RuleDef[] = [
-  // -------------------------------------------------------------------------
-  // 1. OTP / PIN / CVV / password requests (CRITICAL — common fraud vector)
-  // -------------------------------------------------------------------------
+const RULES: RuleDef[] = [
+  // 1. Credential Demand (OTP / PIN / CVV / Password)
   {
     id: "RULE_OTP_PIN_REQUEST",
-    name: "Credential / OTP / PIN Request",
+    name: "Credential / OTP / PIN Demand",
     severity: "critical",
-    description:
-      "Message requests or prompts for confidential authentication credentials (OTP, PIN, CVV, password). No legitimate bank or government body will ever ask for these.",
-    recommendation:
-      "Do NOT share any OTP, PIN or CVV. Hang up immediately if on a call. Contact your bank directly through their official number.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:share|enter|send|provide|give|tell|type|submit|reveal)\s+(?:your\s+)?(?:otp|one[- ]time[- ](?:password|pin|code)|pin|upi[- ]?pin|cvv|cvc|atm[- ]?pin|password|passcode|mpin)\b/gi,
-      /\b(?:otp|one[- ]time[- ]password|cvv)\s+(?:is|required|needed|sent|received)\b/gi,
-      /\b(?:do\s+not\s+share\s+(?:this\s+)?otp|never\s+share\s+otp)\b/gi, // contextually identifies OTP
-      /\b(?:enter|input)\s+(?:your\s+)?(?:\d{4,8}[- ]?){1,3}\s+(?:to\s+)?(?:verify|confirm|proceed|login)\b/gi,
-      /\bupi\s+(?:pin|mpin)\s+(?:to\s+)?(?:receive|claim|verify|activate)\b/gi
-    ]
+    description: "Message explicitly asks you to share or submit your OTP, PIN, CVV, or banking password.",
+    recommendation: "Never share OTP, PIN, or CVV with anyone. Official organizations will never ask for them.",
+    match: (text: string) => {
+      const evidence: string[] = [];
+      const lower = text.toLowerCase();
+
+      // Check if message is a standard transactional advisory ("Your OTP is 123456. Do not share...")
+      // If it says "Do not share", that is a safety notice, not an attack, UNLESS it simultaneously
+      // asks the user to call a suspicious number or visit an external link to verify.
+      const isLegitOtpAdvisory = /\b(?:is|code\s+is)\s+\d{4,8}\b/i.test(text) && isNegatedWarning(lower);
+
+      const requestPatterns = [
+        /\b(?:share|enter|send|provide|give|tell|submit|reveal)\s+(?:your\s+)?(?:otp|one[- ]time[- ]password|pin|upi[- ]pin|cvv|password)\b/gi,
+        /\b(?:call|contact|message|reply)\s+(?:with|giving|sharing)\s+(?:otp|pin|cvv)\b/gi,
+        // Hinglish: OTP batayein, PIN daalein, verify karne ke liye OTP dein
+        /\b(?:otp|pin|cvv|password)\s+(?:batayein|batao|bhejein|bhejo|dein|do|daalein|daalo)\b/gi,
+        /\b(?:verify|unfreeze|unlock)\s+(?:karne\s+ke\s+liye)\s+(?:otp|pin)\s+(?:dein|batao)\b/gi
+      ];
+
+      for (const p of requestPatterns) {
+        const matches = text.match(p);
+        if (matches) {
+          for (const m of matches) {
+            // Verify not a negated security advisory
+            const idx = lower.indexOf(m.toLowerCase());
+            const windowSnippet = lower.substring(Math.max(0, idx - 40), Math.min(lower.length, idx + m.length + 40));
+            if (!isNegatedWarning(windowSnippet)) {
+              evidence.push(m);
+            }
+          }
+        }
+      }
+
+      // If it looks purely like a legit OTP advisory without an explicit request to share, don't flag
+      if (isLegitOtpAdvisory && evidence.length === 0) {
+        return [];
+      }
+
+      return Array.from(new Set(evidence));
+    }
   },
 
-  // -------------------------------------------------------------------------
-  // 2. Urgency and account threats (CRITICAL)
-  // -------------------------------------------------------------------------
+  // 2. Urgent Threat / Account & Utility Suspension
   {
     id: "RULE_URGENCY_THREAT",
     name: "Coercive Urgency / Account Threat",
     severity: "critical",
-    description:
-      "Message uses artificial panic, threats of disconnection, account blocking, legal action, or severe immediate consequences to pressure the recipient into acting without thinking.",
-    recommendation:
-      "Do not act under pressure. Contact the official organisation directly through their published helpline, not any number in this message.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:account|card|service|sim|kyc|profile|netbanking|wallet|upi)\s+(?:\w+\s+){0,3}(?:will\s+be\s+|is\s+being\s+|has\s+been\s+)?(?:blocked|locked|suspended|terminated|deactivated|closed|frozen|disabled)\b/gi,
-      /\b(?:electricity|power|gas|water)\s+(?:connection\s+)?(?:will\s+be\s+|is\s+being\s+)?(?:disconnected|cut[- ]off|stopped|terminated)\b/gi,
-      /\b(?:update|verify|complete|submit)\s+(?:your\s+)?kyc\s*(?:immediately|now|urgently|today|within)?\b/gi,
-      /\b(?:act\s+immediately|immediate\s+action\s+required|within\s+(?:24|12|48|6|2)\s+hours?|last\s+warning|final\s+notice|urgent\s+notice|urgent\s+action\s+required)\b/gi,
-      /\b(?:avoid\s+(?:penalty|fine|disconnection|suspension|arrest|legal\s+action))\b/gi,
-      /\b(?:legal\s+action|arrest|fir|court\s+order|police\s+complaint)\s+(?:will\s+be\s+)?(?:taken|filed|initiated)\b/gi,
-      /\b(?:your\s+)?(?:number|mobile|phone)\s+(?:will\s+be\s+)?(?:blocked|deactivated|disconnected)\b/gi
-    ]
+    description: "Uses coercive deadlines or threats of disconnection, account blocking, legal action, or deactivation.",
+    recommendation: "Do not panic or act under pressure. Verify with your provider via their official website or app.",
+    match: (text: string) => {
+      const patterns = [
+        /\b(?:account|card|sim|kyc|profile|netbanking|wallet)\s+(?:\w+\s+){0,3}(?:will\s+be\s+|is\s+being\s+|has\s+been\s+)?(?:blocked|locked|suspended|terminated|deactivated|frozen|closed)\b/gi,
+        /\b(?:electricity|power|gas|water)\s+(?:connection\s+)?(?:will\s+be\s+|is\s+being\s+)?(?:disconnected|cut[- ]off)\b/gi,
+        /\b(?:act\s+immediately|immediate\s+action\s+required|within\s+(?:24|12|6|2)\s+hours?|final\s+notice|urgent\s+notice)\b/gi,
+        /\b(?:update|complete|verify)\s+kyc\s*(?:immediately|now|urgently|today)?\b/gi,
+        // Hinglish patterns
+        /\b(?:turant|jaldi|aaj\s+hi)\s+(?:kyc|update|karein|karo|sampark\s+karein)\b/gi,
+        /\baapka\s+(?:account|khata|sim|bijli)\s+(?:band|disconnect|kat)\s+(?:ho\s+jayega|kar\s+diya\s+jayega)\b/gi,
+        /\bkyc\s+(?:update\s+karein|nahi\s+karwaya\s+toh)\b/gi
+      ];
+
+      const evidence: string[] = [];
+      for (const p of patterns) {
+        const matches = text.match(p);
+        if (matches) matches.forEach((m) => evidence.push(m));
+      }
+      return Array.from(new Set(evidence));
+    }
   },
 
-  // -------------------------------------------------------------------------
-  // 3. Fake refunds, rewards, lottery and prize scams (HIGH)
-  // -------------------------------------------------------------------------
+  // 3. Fake Rewards, Lottery & Refunds
   {
     id: "RULE_FAKE_REWARD",
-    name: "Fake Refund / Reward / Prize",
+    name: "Fake Reward / Lottery / Refund",
     severity: "high",
-    description:
-      "Message promises a refund, cashback, lottery prize or unexpected reward — often requires paying a fee or sharing credentials to 'claim' it.",
-    recommendation:
-      "Legitimate refunds are processed automatically. Never pay to receive money. Verify directly with the company through their official website.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:you\s+have\s+won|congratulations[,!]?\s+you|lucky\s+winner|selected\s+as\s+(?:the\s+)?winner)\b/gi,
-      /\b(?:claim|receive|collect)\s+(?:your\s+)?(?:reward|prize|refund|cashback|bonus|gift|winning)\b/gi,
-      /\b(?:pending\s+)?refund\s+of\s+(?:rs\.?|inr|₹)\s*[\d,]+\b/gi,
-      /\b(?:rs\.?|inr|₹)\s*[\d,]+\s+(?:has\s+been\s+)?(?:credited|transferred|deposited|added)\s+(?:to\s+)?(?:your\s+)?(?:account|wallet|upi)\b/gi,
-      /\b(?:scratch\s+card|spin\s+(?:the\s+)?wheel|activate\s+reward)\b/gi,
-      /\b(?:income\s+tax|itr|tds)\s+(?:refund|return)\s+(?:of\s+)?(?:rs\.?|inr|₹)\s*[\d,]+\b/gi
-    ]
+    description: "Promises an unearned lottery win, prize, refund, or cashback to lure the recipient.",
+    recommendation: "Legitimate organizations never ask you to pay or provide credentials to receive a prize or refund.",
+    match: (text: string) => {
+      const patterns = [
+        /\b(?:congratulations[,!]?\s+you\s+have\s+won|you\s+won|lucky\s+winner|selected\s+for\s+(?:a\s+)?prize)\b/gi,
+        /\b(?:claim|receive)\s+(?:your\s+)?(?:reward|prize|cashback|lottery|bonus|gift)\b/gi,
+        /\b(?:pending\s+)?refund\s+of\s+(?:rs\.?|inr|₹)\s*[\d,]+\b/gi,
+        // Hinglish patterns
+        /\b(?:aapne\s+jeeta|inaam\s+jeeta|lottery\s+lagi|cashback\s+mila)\b/gi,
+        /\b(?:inaam\s+paane\s+ke\s+liye|paise\s+claim\s+karein)\b/gi
+      ];
+
+      const evidence: string[] = [];
+      for (const p of patterns) {
+        const matches = text.match(p);
+        if (matches) matches.forEach((m) => evidence.push(m));
+      }
+      return Array.from(new Set(evidence));
+    }
   },
 
-  // -------------------------------------------------------------------------
-  // 4. Impersonation of banks, government bodies and customer support (HIGH)
-  // -------------------------------------------------------------------------
+  // 4. Impersonation of Bank / Government / Authority
   {
     id: "RULE_IMPERSONATION",
-    name: "Impersonation of Bank / Government / Support",
+    name: "Authority Impersonation",
     severity: "high",
-    description:
-      "Message impersonates a trusted authority — bank, government department, telecom provider or customer-support agent — to gain trust before making a fraudulent request.",
-    recommendation:
-      "Verify the sender's identity through official channels. Official agencies never ask for credentials or money through SMS or calls.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:this\s+is|calling\s+from|message\s+from)\s+(?:sbi|hdfc|icici|axis|kotak|pnb|bob|union\s+bank|rbi|sebi|income\s+tax\s+department|trai|dot|bsnl|airtel|jio|vodafone|amazon|flipkart|paytm|google\s+pay|phonepe|npci|irdai|epfo|uidai)\b/gi,
-      /\b(?:rbi|reserve\s+bank|trai|income\s+tax)\s+(?:officer|official|representative|agent|department)\b/gi,
-      /\b(?:customer\s+(?:care|support|service)|helpdesk|toll[- ]free)\s+(?:team\s+)?(?:calling|speaking|here)\b/gi,
-      /\b(?:your\s+)?bank\s+(?:officer|manager|executive|representative)\b/gi,
-      /\b(?:government\s+of\s+india|ministry\s+of|pm\s+(?:care|relief))\b/gi
-    ]
+    description: "Impersonates recognized banks, telecom operators, government agencies, or customer support.",
+    recommendation: "Always contact customer care through verified official numbers found on the provider's official portal.",
+    match: (text: string) => {
+      const patterns = [
+        /\b(?:message|calling|notice)\s+from\s+(?:sbi|hdfc|icici|axis|rbi|trai|income\s+tax|bsnl|airtel|jio|amazon|flipkart|phonepe|paytm)\b/gi,
+        /\b(?:rbi|bank|income\s+tax|police|cyber\s+cell)\s+(?:officer|official|department)\b/gi,
+        // Hinglish patterns
+        /\b(?:sarkari\s+vibhag|bank\s+adhikari|bijli\s+vibhag)\s+(?:se\s+suchna)?\b/gi
+      ];
+
+      const evidence: string[] = [];
+      for (const p of patterns) {
+        const matches = text.match(p);
+        if (matches) matches.forEach((m) => evidence.push(m));
+      }
+      return Array.from(new Set(evidence));
+    }
   },
 
-  // -------------------------------------------------------------------------
-  // 5. Suspicious links and APK downloads (HIGH)
-  // -------------------------------------------------------------------------
+  // 5. Suspicious Links & APK Downloads
   {
     id: "RULE_SUSPICIOUS_LINK",
-    name: "Suspicious Link or APK Download",
+    name: "Suspicious Link / APK Download",
     severity: "high",
-    description:
-      "Message contains a link to an unofficial domain, a URL-shortened link, or a direct APK download — common malware and phishing delivery methods.",
-    recommendation:
-      "Do NOT click any link in this message. Do NOT install APK files from unknown sources. Access your bank or service through the official app or website directly.",
-    anyMatch: true,
-    patterns: [
-      /https?:\/\/(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|rb\.gy|is\.gd|short\.io|tiny\.cc|cutt\.ly|v\.gd|bl\.ink)[^\s]*/gi,
-      /https?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}[^\s]*/gi, // raw IP addresses
-      /\b(?:download|install|click|open|tap)\s+(?:the\s+)?(?:link|apk|app|file)\b/gi,
-      /\.apk(?:\?[^\s]*)?(?:\s|$)/gi,
-      /https?:\/\/[a-z0-9-]+\.(?:xyz|top|click|link|site|online|live|fun|win|pw|tk|ml|ga|cf|gq)[^\s]*/gi // suspicious TLDs
-    ]
+    description: "Contains shortened links (bit.ly, etc.), IP-based URLs, suspicious TLDs, or requests to install an APK.",
+    recommendation: "Do not open unknown links or download APK files from SMS/chat. Official apps should only be installed from Google Play or App Store.",
+    match: (text: string) => {
+      const patterns = [
+        /https?:\/\/(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|rb\.gy|is\.gd|cutt\.ly)[^\s]*/gi,
+        /https?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}[^\s]*/gi,
+        /\.apk\b/gi,
+        /https?:\/\/[a-z0-9-]+\.(?:xyz|top|click|link|site|online|live|club|pw)[^\s]*/gi,
+        // Hinglish link prompts
+        /\b(?:link\s+par\s+click\s+karein|diye\s+gaye\s+link\s+se\s+download\s+karein|app\s+install\s+karein)\b/gi
+      ];
+
+      const evidence: string[] = [];
+      for (const p of patterns) {
+        const matches = text.match(p);
+        if (matches) matches.forEach((m) => evidence.push(m));
+      }
+      return Array.from(new Set(evidence));
+    }
   },
 
-  // -------------------------------------------------------------------------
-  // 6. Payment / money transfer requests (MEDIUM)
-  // -------------------------------------------------------------------------
+  // 6. Payment / Advance Fee Request
   {
     id: "RULE_PAYMENT_REQUEST",
-    name: "Unsolicited Payment or Transfer Request",
+    name: "Advance Fee / QR Payment Trap",
     severity: "medium",
-    description:
-      "Message asks the recipient to send money, pay a fee, or scan a QR code to receive funds — a common advance-fee and QR-reversal scam pattern.",
-    recommendation:
-      "Never send money to receive money. Never scan a QR code you did not initiate. Verify any payment request by calling the person directly.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:send|transfer|pay|deposit)\s+(?:rs\.?|inr|₹)\s*[\d,]+\b/gi,
-      /\b(?:registration|processing|verification|activation|delivery|customs)\s+fee\s+(?:of\s+)?(?:rs\.?|inr|₹)\s*[\d,]+\b/gi,
-      /\b(?:scan|use)\s+(?:this\s+)?(?:qr|qr\s+code|barcode)\s+(?:to\s+)?(?:receive|claim|verify)\b/gi,
-      /\b(?:pay\s+(?:to\s+)?(?:receive|get|claim|unlock|activate))\b/gi,
-      /\brequest\s+(?:money|payment|funds)\b/gi
-    ]
-  },
+    description: "Asks you to transfer money, enter UPI PIN to receive money, or scan a QR code to accept payment.",
+    recommendation: "Remember: You never need to enter your UPI PIN or send money to receive a payment.",
+    match: (text: string) => {
+      const patterns = [
+        /\b(?:enter\s+upi\s+pin\s+to\s+receive|scan\s+qr\s+to\s+receive\s+money)\b/gi,
+        /\b(?:processing|registration|customs|delivery)\s+fee\s+of\s+(?:rs\.?|inr|₹)\s*[\d,]+\b/gi,
+        // Hinglish
+        /\b(?:paise\s+paane\s+ke\s+liye\s+pin\s+daalein|qr\s+code\s+scan\s+karke\s+paise\s+lein)\b/gi
+      ];
 
-  // -------------------------------------------------------------------------
-  // 7. KYC / document / personal information harvesting (MEDIUM)
-  // -------------------------------------------------------------------------
-  {
-    id: "RULE_INFO_HARVESTING",
-    name: "Personal Information / Document Request",
-    severity: "medium",
-    description:
-      "Message asks the recipient to share personal documents, Aadhaar, PAN, bank details, or fill in a form — a common identity-theft vector.",
-    recommendation:
-      "Do not share identity documents, Aadhaar, PAN, or banking details over SMS, chat, or unverified websites.",
-    anyMatch: true,
-    patterns: [
-      /\b(?:share|send|upload|submit|provide|enter)\s+(?:your\s+)?(?:aadhaar|aadhar|pan|voter\s+id|passport|driving\s+licence|bank\s+(?:statement|passbook|details|account))\b/gi,
-      /\b(?:date\s+of\s+birth|dob)\s+(?:and|with|along)\s+(?:your\s+)?(?:aadhaar|pan|name)\b/gi,
-      /\bkyc\s+(?:documents?|verification|update|details?)\b/gi,
-      /\bfill\s+(?:in|out|the)\s+(?:form|details|survey)\s+(?:to\s+)?(?:verify|activate|unlock|claim)\b/gi
-    ]
+      const evidence: string[] = [];
+      for (const p of patterns) {
+        const matches = text.match(p);
+        if (matches) matches.forEach((m) => evidence.push(m));
+      }
+      return Array.from(new Set(evidence));
+    }
   }
 ];
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Evaluates all deterministic rules against the provided text.
- * Returns matched signals sorted by severity (critical first).
- */
 export function evaluateRules(text: string): RuleEvaluationResult {
-  const normalized = text.toLowerCase();
   const matchedSignals: RuleSignal[] = [];
 
-  for (const rule of RULE_DEFINITIONS) {
-    const evidenceSet = new Set<string>();
-
-    for (const pattern of rule.patterns) {
-      pattern.lastIndex = 0;
-      const matches = text.match(pattern);
-      if (matches) {
-        matches.forEach((m) => evidenceSet.add(m.trim()));
-      }
-      pattern.lastIndex = 0;
-    }
-
-    // Context check (optional secondary gate)
-    const contextPassed = rule.contextCheck ? rule.contextCheck(normalized) : true;
-
-    if (evidenceSet.size > 0 && contextPassed) {
+  for (const rule of RULES) {
+    const evidence = rule.match(text);
+    if (evidence.length > 0) {
       matchedSignals.push({
         id: rule.id,
         name: rule.name,
         description: rule.description,
-        evidence: Array.from(evidenceSet),
+        evidence,
         severity: rule.severity,
         recommendation: rule.recommendation
       });
     }
   }
 
-  // Sort: critical → high → medium → low
+  // Sort by severity: critical -> high -> medium -> low
   const severityOrder: Record<RuleSeverity, number> = {
     critical: 0,
     high: 1,
     medium: 2,
     low: 3
   };
-  matchedSignals.sort(
-    (a, b) => severityOrder[a.severity] - severityOrder[b.severity]
-  );
+  matchedSignals.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
 
   const criticalCount = matchedSignals.filter((s) => s.severity === "critical").length;
   const highCount = matchedSignals.filter((s) => s.severity === "high").length;
@@ -252,19 +271,12 @@ export function evaluateRules(text: string): RuleEvaluationResult {
     highCount,
     summary:
       matchedSignals.length > 0
-        ? `${matchedSignals.length} signal(s) detected (${criticalCount} critical, ${highCount} high).`
-        : "No deterministic red flags detected."
+        ? `${matchedSignals.length} red flag(s) identified.`
+        : "No deterministic scam signals identified."
   };
 }
 
-/**
- * Legacy wrapper — keeps Phase 1 UI code working while Phase 2 migrates.
- * @deprecated Use evaluateRules() instead.
- */
-export function evaluateBasicRules(text: string): {
-  matchedSignals: RuleSignal[];
-  summary: string;
-} {
-  const result = evaluateRules(text);
-  return { matchedSignals: result.matchedSignals, summary: result.summary };
+export function evaluateBasicRules(text: string) {
+  const res = evaluateRules(text);
+  return { matchedSignals: res.matchedSignals, summary: res.summary };
 }

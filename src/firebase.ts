@@ -124,6 +124,13 @@ export function getLocalGenerativeModel(): GenerativeModel {
  * Creates a cloud-only generative model instance.
  * Enforces InferenceMode.ONLY_IN_CLOUD via inCloudParams.
  */
+/**
+ * Creates a cloud-only generative model instance.
+ * Enforces InferenceMode.ONLY_IN_CLOUD via inCloudParams.
+ * Uses gemini-2.0-flash-lite as the primary lightweight model (or gemini-2.0-flash).
+ * maxOutputTokens is raised to 512 so that JSON structure and reasoning are not truncated.
+ * Timeout per attempt is set to 10s (max total worst-case ~25s with 2 cascade attempts).
+ */
 export function getCloudGenerativeModel(modelName = "gemini-2.0-flash-lite"): GenerativeModel {
   const ai = getAIService();
   return getGenerativeModel(
@@ -133,12 +140,13 @@ export function getCloudGenerativeModel(modelName = "gemini-2.0-flash-lite"): Ge
       inCloudParams: {
         model: modelName,
         generationConfig: {
-          maxOutputTokens: 200
+          maxOutputTokens: 512,
+          temperature: 0.1
         }
       }
     },
     {
-      timeout: 15000 // 15s per attempt — allows 3 retries within ~45s total
+      timeout: 10000 // 10s per attempt
     }
   );
 }

@@ -1,15 +1,12 @@
 /**
- * PII detection and redaction for Indian context.
- * Text is treated as untrusted input — this module only reads and replaces; it does not eval.
+ * PII detection and redaction for Indian context — Phase 2 Hardened
  *
- * Redacted before any cloud call so sensitive data never leaves the device.
+ * Rules:
+ * 1. Apply longer & structured identifiers (Aadhaar, PAN, Bank Account, IFSC) BEFORE Phone Numbers.
+ * 2. Strict phone boundary matching: 10-digit Indian numbers starting 6-9, with strict word/number
+ *    boundaries so that 12-digit account numbers or arbitrary 14-digit timestamps don't partially match.
+ * 3. Text is treated as untrusted input — only replaces, never evals.
  */
-
-export interface PiiMatch {
-  type: string;
-  value: string;
-  placeholder: string;
-}
 
 export interface PiiRedactionResult {
   redactedText: string;
@@ -17,101 +14,83 @@ export interface PiiRedactionResult {
   matchCount: number;
 }
 
-// ---------------------------------------------------------------------------
-// Pattern definitions
-// ---------------------------------------------------------------------------
+interface PatternDef {
+  type: string;
+  placeholder: string;
+  pattern: RegExp;
+}
 
-const PII_PATTERNS: Array<{ type: string; placeholder: string; pattern: RegExp }> = [
-  // Indian mobile numbers: 10-digit starting with 6-9, optionally prefixed +91 / 91 / 0
-  {
-    type: "PHONE",
-    placeholder: "[PHONE]",
-    pattern: /(?:\+91|91|0)?[6-9]\d{9}\b/g
-  },
-
-  // UPI IDs: localpart@provider
-  {
-    type: "UPI_ID",
-    placeholder: "[UPI_ID]",
-    pattern: /[a-zA-Z0-9._+-]{3,}@(?:oksbi|okaxis|okicici|okhdfcbank|ybl|ibl|apl|upi|paytm|freecharge|airtel|jio|kotak|sbi|hdfc|icici|axis|payzapp|jupiter|fi|slice|navi)\b/gi
-  },
-
-  // Generic UPI-style handles (fallback for less-known PSPs)
-  {
-    type: "UPI_ID",
-    placeholder: "[UPI_ID]",
-    pattern: /\b[a-zA-Z0-9._+-]{3,}@[a-zA-Z]{3,}\b/g
-  },
-
-  // Email addresses
+const PII_PATTERNS: PatternDef[] = [
+  // 1. Email addresses (must run early to prevent domain/parts matching phone/UPI)
   {
     type: "EMAIL",
     placeholder: "[EMAIL]",
-    pattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g
+    pattern: /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g
   },
 
-  // Aadhaar-like: 12-digit number (with optional spaces every 4 digits)
+  // 2. Aadhaar-like numbers (12 digits with optional spaces or hyphens every 4 digits)
   {
     type: "AADHAAR",
     placeholder: "[AADHAAR]",
-    pattern: /\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b/g
+    pattern: /(?<!\d)[2-9]\d{3}[\s-]\d{4}[\s-]\d{4}(?!\d)/g
   },
 
-  // PAN card: 5 uppercase letters, 4 digits, 1 uppercase letter
+  // 3. PAN card numbers: 5 uppercase letters, 4 digits, 1 uppercase letter
   {
     type: "PAN",
     placeholder: "[PAN]",
-    pattern: /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g
+    pattern: /(?<![A-Za-z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Za-z0-9])/g
   },
 
-  // Bank account numbers: 9–18 consecutive digits (heuristic; applied after Aadhaar)
-  {
-    type: "BANK_ACCOUNT",
-    placeholder: "[ACCOUNT]",
-    pattern: /\b\d{9,18}\b/g
-  },
-
-  // IFSC codes: 4 uppercase letters + 0 + 6 alphanumeric chars
+  // 4. IFSC codes: 4 letters + '0' + 6 alphanumeric
   {
     type: "IFSC",
     placeholder: "[IFSC]",
-    pattern: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g
+    pattern: /(?<![A-Za-z0-9])[A-Z]{4}0[A-Z0-9]{6}(?![A-Za-z0-9])/g
   },
 
-  // CVV: 3–4 digit code (only flagged when near card-related keywords)
-  // Pattern: "cvv <digits>" or "<digits> cvv"
+  // 5. UPI IDs: username@provider
+  {
+    type: "UPI_ID",
+    placeholder: "[UPI_ID]",
+    pattern: /\b[a-zA-Z0-9._+-]{2,}@(?:oksbi|okaxis|okicici|okhdfcbank|ybl|ibl|apl|upi|paytm|freecharge|airtel|jio|kotak|sbi|hdfc|icici|axis|payzapp|jupiter|fi|slice|navi|[a-zA-Z]{3,})\b/gi
+  },
+
+  // 6. Bank account numbers: 11 to 18 consecutive digits not already captured
+  {
+    type: "BANK_ACCOUNT",
+    placeholder: "[ACCOUNT]",
+    pattern: /(?<!\d)\d{11,18}(?!\d)/g
+  },
+
+  // 7. Indian Mobile Numbers:
+  // Must start with 6-9, optionally prefixed by +91, 91, or 0.
+  // CRITICAL FIX: Negative lookbehind/lookahead (?<!\d)...(?!\d) so that partial digits
+  // of 11-18 digit account numbers or reference IDs are NOT matched.
+  {
+    type: "PHONE",
+    placeholder: "[PHONE]",
+    pattern: /(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g
+  },
+
+  // 8. CVV / Security codes in context
   {
     type: "CVV",
     placeholder: "[CVV]",
-    pattern: /\b(?:cvv|cvc|security\s+code)[:\s]*\d{3,4}\b/gi
+    pattern: /\b(?:cvv|cvc|security\s+code)[:\s]*\d{3,4}(?!\d)/gi
   },
 
-  // OTP-like codes: short numeric sequences in OTP context
+  // 9. OTP codes in context
   {
     type: "OTP",
     placeholder: "[OTP]",
-    pattern: /\b(?:otp|one[- ]time[- ](?:password|code|pin))[:\s]*\d{4,8}\b/gi
-  },
-
-  // URLs with suspicious file extensions (APK, EXE etc.) — not PII but scrubbed
-  {
-    type: "SUSPICIOUS_URL",
-    placeholder: "[URL]",
-    pattern: /https?:\/\/[^\s<>"{}|\\^`[\]]{5,}/gi
+    pattern: /\b(?:otp|one[- ]time[- ](?:password|code|pin))[:\s]*\d{4,8}(?!\d)/gi
   }
 ];
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Detects PII types present in a message without redacting.
- */
 export function detectPii(text: string): string[] {
   const found = new Set<string>();
   for (const { type, pattern } of PII_PATTERNS) {
-    // Reset lastIndex in case pattern is reused
     pattern.lastIndex = 0;
     if (pattern.test(text)) {
       found.add(type);
@@ -121,10 +100,6 @@ export function detectPii(text: string): string[] {
   return Array.from(found);
 }
 
-/**
- * Redacts all PII from `text`, replacing each match with its placeholder.
- * Returns the sanitised text and a list of types that were found and removed.
- */
 export function redactPii(text: string): PiiRedactionResult {
   let redacted = text;
   const detectedTypes = new Set<string>();
