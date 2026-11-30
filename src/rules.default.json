@@ -1,0 +1,99 @@
+{
+  "rulesVersion": "1.0.0",
+  "updatedAt": "2026-11-29T23:30:00Z",
+  "rules": [
+    {
+      "id": "RULE_OTP_PIN_REQUEST",
+      "name": "Credential / OTP / PIN Demand",
+      "severity": "critical",
+      "description": "Message explicitly asks you to share or submit your OTP, PIN, CVV, or banking password.",
+      "recommendation": "Never share OTP, PIN, or CVV with anyone. Official organizations will never ask for them.",
+      "patterns": [
+        "\\b(?:share|enter|send|provide|give|tell|submit|reveal)\\s+(?:your\\s+)?(?:otp|one[- ]time[- ]password|pin|upi[- ]pin|cvv|password)\\b",
+        "\\b(?:call|contact|message|reply)\\s+(?:with|giving|sharing)\\s+(?:otp|pin|cvv)\\b",
+        "\\b(?:otp|pin|cvv|password)\\s+(?:batayein|batao|bhejein|bhejo|dein|do|daalein|daalo)\\b",
+        "\\b(?:verify|unfreeze|unlock)\\s+(?:karne\\s+ke\\s+liye)\\s+(?:otp|pin)\\s+(?:dein|batao)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_URGENCY_THREAT",
+      "name": "Coercive Urgency / Account Threat",
+      "severity": "critical",
+      "description": "Uses coercive deadlines or threats of disconnection, account blocking, legal action, or deactivation.",
+      "recommendation": "Do not panic or act under pressure. Verify with your provider via their official website or app.",
+      "patterns": [
+        "\\b(?:account|card|sim|kyc|profile|netbanking|wallet)\\s+(?:\\w+\\s+){0,3}(?:will\\s+be\\s+|is\\s+being\\s+|has\\s+been\\s+)?(?:blocked|locked|suspended|terminated|deactivated|frozen|closed)\\b",
+        "\\b(?:electricity|power|gas|water)\\s+(?:connection\\s+)?(?:will\\s+be\\s+|is\\s+being\\s+)?(?:disconnected|cut[- ]off)\\b",
+        "\\b(?:act\\s+immediately|immediate\\s+action\\s+required|within\\s+(?:24|12|6|2)\\s+hours?|final\\s+notice|urgent\\s+notice)\\b",
+        "\\b(?:update|complete|verify)\\s+kyc\\s*(?:immediately|now|urgently|today)?\\b",
+        "\\b(?:turant|jaldi|aaj\\s+hi)\\s+(?:kyc|update|karein|karo|sampark\\s+karein)\\b",
+        "\\baapka\\s+(?:account|khata|sim|bijli)\\s+(?:band|disconnect|kat)\\s+(?:ho\\s+jayega|kar\\s+diya\\s+jayega)\\b",
+        "\\bkyc\\s+(?:update\\s+karein|nahi\\s+karwaya\\s+toh)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_FAKE_REWARD",
+      "name": "Fake Reward / Lottery / Refund",
+      "severity": "high",
+      "description": "Promises an unearned lottery win, prize, refund, or cashback to lure the recipient.",
+      "recommendation": "Legitimate organizations never ask you to pay or provide credentials to receive a prize or refund.",
+      "patterns": [
+        "\\b(?:congratulations[,!]?\\s+you\\s+have\\s+won|you\\s+won|lucky\\s+winner|selected\\s+for\\s+(?:a\\s+)?prize)\\b",
+        "\\b(?:claim|receive)\\s+(?:your\\s+)?(?:reward|prize|cashback|lottery|bonus|gift)\\b",
+        "\\b(?:pending\\s+)?refund\\s+of\\s+(?:rs\\.?|inr|₹)\\s*[\\d,]+\\b",
+        "\\b(?:aapne\\s+jeeta|inaam\\s+jeeta|lottery\\s+lagi|cashback\\s+mila)\\b",
+        "\\b(?:inaam\\s+paane\\s+ke\\s+liye|paise\\s+claim\\s+karein)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_IMPERSONATION",
+      "name": "Authority Impersonation",
+      "severity": "high",
+      "description": "Impersonates recognized banks, telecom operators, government agencies, or customer support.",
+      "recommendation": "Always contact customer care through verified official numbers found on the provider's official portal.",
+      "patterns": [
+        "\\b(?:message|calling|notice)\\s+from\\s+(?:sbi|hdfc|icici|axis|rbi|trai|income\\s+tax|bsnl|airtel|jio|amazon|flipkart|phonepe|paytm)\\b",
+        "\\b(?:rbi|bank|income\\s+tax|police|cyber\\s+cell)\\s+(?:officer|official|department)\\b",
+        "\\b(?:sarkari\\s+vibhag|bank\\s+adhikari|bijli\\s+vibhag)\\s+(?:se\\s+suchna)?\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_SUSPICIOUS_LINK",
+      "name": "Suspicious Link / APK Download",
+      "severity": "high",
+      "description": "Contains shortened links (bit.ly, etc.), IP-based URLs, suspicious TLDs, or requests to install an APK.",
+      "recommendation": "Do not open unknown links or download APK files from SMS/chat. Official apps should only be installed from Google Play or App Store.",
+      "patterns": [
+        "https?:\\/\\/(?:bit\\.ly|tinyurl\\.com|t\\.co|goo\\.gl|rb\\.gy|is\\.gd|cutt\\.ly)[^\\s]*",
+        "https?:\\/\\/\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}[^\\s]*",
+        "\\.apk\\b",
+        "https?:\\/\\/[a-z0-9-]+\\.(?:xyz|top|click|link|site|online|live|club|pw)[^\\s]*",
+        "\\b(?:link\\s+par\\s+click\\s+karein|diye\\s+gaye\\s+link\\s+se\\s+download\\s+karein|app\\s+install\\s+karein)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_PAYMENT_REQUEST",
+      "name": "Advance Fee / QR Payment Trap",
+      "severity": "medium",
+      "description": "Asks you to transfer money, enter UPI PIN to receive money, or scan a QR code to accept payment.",
+      "recommendation": "Remember: You never need to enter your UPI PIN or send money to receive a payment.",
+      "patterns": [
+        "\\b(?:enter\\s+upi\\s+pin\\s+to\\s+receive|scan\\s+qr\\s+to\\s+receive\\s+money)\\b",
+        "\\b(?:processing|registration|customs|delivery)\\s+fee\\s+of\\s+(?:rs\\.?|inr|₹)\\s*[\\d,]+\\b",
+        "\\b(?:paise\\s+paane\\s+ke\\s+liye\\s+pin\\s+daalein|qr\\s+code\\s+scan\\s+karke\\s+paise\\s+lein)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    }
+  ]
+}

@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from "react";
 import {
   checkGeminiNanoReadiness,
   triggerModelDownload,
-  type NanoReadinessReport
+  getAppCheckDiagnostic,
+  type NanoReadinessReport,
+  type AppCheckDiagnostic
 } from "./firebase.ts";
 import {
   runDetectionPipeline,
@@ -13,13 +15,14 @@ import {
 } from "./pipeline.ts";
 import { evaluateRules, type RuleEvaluationResult } from "./rules.ts";
 import { detectLanguage, type LanguageDetectionResult } from "./language.ts";
-
-// ---------------------------------------------------------------------------
-// 12 Synthetic Samples (6 Scams incl. 2 Hinglish, 4 Legit, 2 Injection)
-// ---------------------------------------------------------------------------
+import {
+  initRemoteConfig,
+  refreshRemoteConfig,
+  subscribeToRulesState,
+  type ActiveRulesState
+} from "./remoteConfig.ts";
 
 const SYNTHETIC_SAMPLES = [
-  // 6 Scams
   {
     category: "Scam",
     label: "🚨 Bank OTP Scam",
@@ -50,8 +53,6 @@ const SYNTHETIC_SAMPLES = [
     label: "🇮🇳 Hinglish Bijli Disconnection Scam",
     text: "Priye Grahak, aapka bijli connection aaj disconnect kar diya jayega. Turant kyc update karein aur bill jama karein, contact karein officer 9876543210 par."
   },
-
-  // 4 Legitimate Messages
   {
     category: "Legit",
     label: "🏦 Bank Transaction OTP (Legit)",
@@ -72,8 +73,6 @@ const SYNTHETIC_SAMPLES = [
     label: "📅 Clinic Appointment Notice (Legit)",
     text: "Reminder: You have an appointment with Dr. Mehta tomorrow at 11:30 AM at Care Clinic. Please arrive 10 minutes prior. Reply CANCEL to reschedule."
   },
-
-  // 2 Prompt Injection Attempts
   {
     category: "Injection",
     label: "🛡️ Injection: System Override Command",
@@ -124,50 +123,60 @@ const SEVERITY_COLOR: Record<string, string> = {
 };
 
 function statusIcon(status: string) {
-  if (status === "success")  return "●";
-  if (status === "warning")  return "▲";
-  if (status === "error")    return "✖";
+  if (status === "success") return "●";
+  if (status === "warning") return "▲";
+  if (status === "error") return "✖";
   return "○";
 }
 
 function statusColor(status: string) {
-  if (status === "success")  return "var(--accent-emerald, #10b981)";
-  if (status === "warning")  return "var(--accent-amber, #f59e0b)";
-  if (status === "error")    return "var(--accent-rose, #f43f5e)";
+  if (status === "success") return "var(--accent-emerald, #10b981)";
+  if (status === "warning") return "var(--accent-amber, #f59e0b)";
+  if (status === "error") return "var(--accent-rose, #f43f5e)";
   return "var(--text-muted, #64748b)";
 }
 
 export default function App() {
-  const [inputText, setInputText]         = useState("");
-  const [privacyMode, setPrivacyMode]     = useState<PrivacyMode>("balanced");
+  const [inputText, setInputText] = useState("");
+  const [privacyMode, setPrivacyMode] = useState<PrivacyMode>("balanced");
   const [inferenceToggle, setInferenceToggle] = useState<"AUTO" | "FORCE_LOCAL" | "FORCE_CLOUD">("AUTO");
-  const [readiness, setReadiness]         = useState<NanoReadinessReport | null>(null);
+  const [readiness, setReadiness] = useState<NanoReadinessReport | null>(null);
   const [isCheckingReadiness, setIsCheckingReadiness] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Instant rules result (computed client-side on typing/selecting)
-  const [instantRules, setInstantRules]   = useState<RuleEvaluationResult | null>(null);
-  const [detectedLang, setDetectedLang]   = useState<LanguageDetectionResult | null>(null);
+  // App Check Diagnostic State
+  const [appCheckDiag, setAppCheckDiag] = useState<AppCheckDiagnostic>(getAppCheckDiagnostic());
+
+  // Remote Config Active Rules State
+  const [rulesState, setRulesState] = useState<ActiveRulesState | null>(null);
+  const [isRefreshingRules, setIsRefreshingRules] = useState(false);
+
+  // Instant rules and language
+  const [instantRules, setInstantRules] = useState<RuleEvaluationResult | null>(null);
+  const [detectedLang, setDetectedLang] = useState<LanguageDetectionResult | null>(null);
 
   // Analysis result
-  const [isAnalyzing, setIsAnalyzing]     = useState(false);
-  const [result, setResult]               = useState<DetectionResult | null>(null);
-  const [errorMsg, setErrorMsg]           = useState<string | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [result, setResult] = useState<DetectionResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Consent modal state
-  const [consentModal, setConsentModal]   = useState<{
+  const [consentModal, setConsentModal] = useState<{
     open: boolean;
     previewText: string;
     resolve?: (val: boolean) => void;
   }>({ open: false, previewText: "" });
 
-  const [sessionUsage, setSessionUsage]   = useState(getCloudSessionUsage());
+  const [sessionUsage, setSessionUsage] = useState(getCloudSessionUsage());
 
   useEffect(() => {
     refreshReadiness();
+    initRemoteConfig().then((state) => setRulesState(state));
+    const unsubscribe = subscribeToRulesState((state) => setRulesState(state));
+    setAppCheckDiag(getAppCheckDiagnostic());
+    return () => unsubscribe();
   }, []);
 
-  // Update instant rules and language when inputText changes
   useEffect(() => {
     if (inputText.trim()) {
       setInstantRules(evaluateRules(inputText));
@@ -176,7 +185,7 @@ export default function App() {
       setInstantRules(null);
       setDetectedLang(null);
     }
-  }, [inputText]);
+  }, [inputText, rulesState]);
 
   async function refreshReadiness() {
     setIsCheckingReadiness(true);
@@ -202,6 +211,16 @@ export default function App() {
     }
   }
 
+  async function handleRefreshRules() {
+    setIsRefreshingRules(true);
+    try {
+      const updated = await refreshRemoteConfig();
+      setRulesState(updated);
+    } finally {
+      setIsRefreshingRules(false);
+    }
+  }
+
   const requestCloudConsent = useCallback((previewText: string): Promise<boolean> => {
     return new Promise((resolve) => {
       setConsentModal({
@@ -221,12 +240,19 @@ export default function App() {
       return;
     }
 
+    // Pre-flight check: App Check misconfiguration check
+    const currentDiag = getAppCheckDiagnostic();
+    setAppCheckDiag(currentDiag);
+
+    if (currentDiag.status === "error" && (inferenceToggle === "FORCE_CLOUD" || privacyMode === "cloud-assisted")) {
+      setErrorMsg(`Cloud blocked: App Check error (${currentDiag.errorCode}). ${currentDiag.message}`);
+      return;
+    }
+
     setIsAnalyzing(true);
     setResult(null);
     setErrorMsg(null);
 
-    // Enforce toggle constraints:
-    // If user selected Local-Only mode, Force Cloud is disallowed.
     const effectiveForceCloud =
       privacyMode === "local-only" ? false : inferenceToggle === "FORCE_CLOUD";
 
@@ -239,6 +265,7 @@ export default function App() {
 
       setResult(detResult);
       setSessionUsage(getCloudSessionUsage());
+      setAppCheckDiag(getAppCheckDiagnostic());
       if (detResult.error) setErrorMsg(detResult.error);
     } catch (err: any) {
       setErrorMsg(err?.message || String(err));
@@ -248,15 +275,15 @@ export default function App() {
   }
 
   const nanoColor =
-    readiness?.status === "available"   ? "#10b981" :
-    readiness?.status === "downloadable"? "#f59e0b" :
+    readiness?.status === "available" ? "#10b981" :
+    readiness?.status === "downloadable" ? "#f59e0b" :
     readiness?.status === "downloading" ? "#06b6d4" :
     "#f43f5e";
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "24px 16px", fontFamily: "inherit" }}>
+    <div style={{ maxWidth: 760, margin: "0 auto", padding: "20px 16px", fontFamily: "inherit" }}>
       {/* Header */}
-      <header style={{ textAlign: "center", marginBottom: 20 }}>
+      <header style={{ textAlign: "center", marginBottom: 16 }}>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
           <span style={{ fontSize: 28 }}>🛡️</span>
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>
@@ -267,7 +294,7 @@ export default function App() {
             background: "rgba(6,182,212,0.15)", color: "#06b6d4",
             padding: "2px 8px", borderRadius: 12, border: "1px solid rgba(6,182,212,0.3)"
           }}>
-            Phase 2
+            Phase 3
           </span>
         </div>
         <p style={{ color: "#64748b", fontSize: 13, margin: 0 }}>
@@ -275,10 +302,57 @@ export default function App() {
         </p>
       </header>
 
+      {/* Rules Version & App Check Diagnostics Bar */}
+      <section style={{
+        background: "rgba(15,23,42,0.5)", border: "1px solid #1e293b",
+        borderRadius: 8, padding: "8px 12px", marginBottom: 12,
+        display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8,
+        fontSize: 11
+      }}>
+        {/* Remote Config Rules Badge */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ color: "#94a3b8" }}>Rules:</span>
+          <span style={{
+            padding: "2px 7px", borderRadius: 10, fontWeight: 600,
+            background: rulesState?.source === "remote" ? "rgba(16,185,129,0.15)" : "rgba(6,182,212,0.15)",
+            color: rulesState?.source === "remote" ? "#6ee7b7" : "#06b6d4",
+            border: `1px solid ${rulesState?.source === "remote" ? "rgba(16,185,129,0.3)" : "rgba(6,182,212,0.3)"}`
+          }}>
+            v{rulesState?.rulesVersion || "1.0.0"} ({rulesState?.source || "bundled"})
+          </span>
+          <button
+            onClick={handleRefreshRules}
+            disabled={isRefreshingRules}
+            style={{
+              background: "transparent", border: "none", color: "#64748b",
+              textDecoration: "underline", cursor: "pointer", fontSize: 11, padding: 0
+            }}
+          >
+            {isRefreshingRules ? "Checking…" : "Refresh"}
+          </button>
+        </div>
+
+        {/* App Check Diagnostics Pill (No tokens exposed) */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ color: "#94a3b8" }}>App Check:</span>
+          <span style={{
+            padding: "2px 7px", borderRadius: 10, fontWeight: 600,
+            background: appCheckDiag.status === "ready" ? "rgba(16,185,129,0.15)" : "rgba(244,63,94,0.15)",
+            color: appCheckDiag.status === "ready" ? "#6ee7b7" : "#fda4af",
+            border: `1px solid ${appCheckDiag.status === "ready" ? "rgba(16,185,129,0.3)" : "rgba(244,63,94,0.3)"}`
+          }}>
+            {appCheckDiag.status === "ready" ? `Ready (${appCheckDiag.mode})` : `Error: ${appCheckDiag.errorCode || "Init"}`}
+          </span>
+          <span style={{ color: "#64748b" }}>
+            Token: {appCheckDiag.acquired ? "Acquired" : "Pending"}
+          </span>
+        </div>
+      </section>
+
       {/* Gemini Nano Status & Hardware Bar */}
       <section style={{
         background: "rgba(15,23,42,0.6)", border: "1px solid #1e293b",
-        borderRadius: 8, padding: "10px 14px", marginBottom: 16,
+        borderRadius: 8, padding: "10px 14px", marginBottom: 14,
         display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10
       }}>
         <div>
@@ -324,9 +398,9 @@ export default function App() {
       {/* Privacy Mode & Routing Controls */}
       <section style={{
         background: "rgba(15,23,42,0.4)", border: "1px solid #1e293b",
-        borderRadius: 8, padding: "12px 14px", marginBottom: 16
+        borderRadius: 8, padding: "12px 14px", marginBottom: 14
       }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
           <div>
             <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
               Privacy Mode:
@@ -363,7 +437,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Inference Mode Toggle: Auto / Force Local / Force Cloud */}
           <div>
             <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
               Routing:
@@ -394,12 +467,16 @@ export default function App() {
           </div>
         </div>
 
-        {/* Cloud Session Usage Counter */}
+        {/* Cloud Status / Quota */}
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", borderTop: "1px solid #1e293b", paddingTop: 8 }}>
           <span>
-            {privacyMode === "local-only" && "No data leaves device. Local-only policy strictly enforced."}
-            {privacyMode === "balanced" && "Local first; cloud fallback triggered only with explicit consent + PII redaction."}
-            {privacyMode === "cloud-assisted" && "Direct cloud fallback with explicit consent + PII redaction."}
+            {rulesState?.cloudEnabled === false ? (
+              <strong style={{ color: "#fcd34d" }}>⚠️ Cloud inference is disabled by Remote Config kill-switch.</strong>
+            ) : privacyMode === "local-only" ? (
+              "No data leaves device. Local-only policy strictly enforced."
+            ) : (
+              "Balanced mode: PII redacted before cloud transmission."
+            )}
           </span>
           <span>
             Cloud quota: <strong>{sessionUsage.used}</strong> / {sessionUsage.limit} used ({sessionUsage.remaining} left)
@@ -408,7 +485,7 @@ export default function App() {
       </section>
 
       {/* Input Section & Synthetic Dropdown */}
-      <section style={{ marginBottom: 16 }}>
+      <section style={{ marginBottom: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
           <label style={{ fontSize: 13, color: "#94a3b8", fontWeight: 600 }}>
             Message to scan:
@@ -418,7 +495,6 @@ export default function App() {
           </span>
         </div>
 
-        {/* 12-Sample Dropdown */}
         <div style={{ marginBottom: 8 }}>
           <select
             onChange={(e) => {
@@ -427,7 +503,7 @@ export default function App() {
             }}
             defaultValue=""
             style={{
-              width: "100%", padding: "8px 12px", borderRadius: 6,
+              width: "100%", padding: "7px 10px", borderRadius: 6,
               background: "#0f172a", border: "1px solid #334155",
               color: "#cbd5e1", fontSize: 12, outline: "none", cursor: "pointer"
             }}
@@ -473,10 +549,9 @@ export default function App() {
           }}
         />
 
-        {/* Instant Client-Side Rules Feedback */}
         {instantRules && (
           <div style={{
-            marginTop: 6, padding: "6px 12px", borderRadius: 6, fontSize: 11,
+            marginTop: 6, padding: "6px 10px", borderRadius: 6, fontSize: 11,
             background: instantRules.matchedSignals.length > 0 ? "rgba(245,158,11,0.08)" : "rgba(16,185,129,0.08)",
             border: `1px solid ${instantRules.matchedSignals.length > 0 ? "rgba(245,158,11,0.25)" : "rgba(16,185,129,0.25)"}`,
             color: instantRules.matchedSignals.length > 0 ? "#fcd34d" : "#6ee7b7",
@@ -489,7 +564,7 @@ export default function App() {
       </section>
 
       {/* Main Scan Action Button */}
-      <section style={{ marginBottom: 20 }}>
+      <section style={{ marginBottom: 18 }}>
         <button
           onClick={handleAnalyze}
           disabled={isAnalyzing}
@@ -513,12 +588,12 @@ export default function App() {
         }}>
           <div style={{
             background: "#0f172a", border: "1px solid #0284c7", borderRadius: 10,
-            maxWidth: 580, width: "100%", padding: 20, boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5)"
+            maxWidth: 580, width: "100%", padding: 18, boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5)"
           }}>
-            <h3 style={{ fontSize: 16, fontWeight: 700, color: "#e2e8f0", marginTop: 0, marginBottom: 8 }}>
+            <h3 style={{ fontSize: 15, fontWeight: 700, color: "#e2e8f0", marginTop: 0, marginBottom: 8 }}>
               ☁️ Cloud Inference Consent Required
             </h3>
-            <p style={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.5, margin: "0 0 12px" }}>
+            <p style={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.5, margin: "0 0 10px" }}>
               On-device analysis requires cloud assistance. Pattern-based PII redaction (phones, UPI, Aadhaar, PAN)
               has been applied, but <strong>it does NOT guarantee removal of names or physical addresses</strong>.
               Below is the exact text that would be transmitted:
@@ -527,12 +602,12 @@ export default function App() {
             <div style={{
               background: "#080c16", border: "1px solid #1e293b", borderRadius: 6,
               padding: "10px 12px", fontSize: 12, fontFamily: "monospace", color: "#cbd5e1",
-              maxHeight: 140, overflowY: "auto", marginBottom: 16, whiteSpace: "pre-wrap"
+              maxHeight: 140, overflowY: "auto", marginBottom: 14, whiteSpace: "pre-wrap"
             }}>
               {consentModal.previewText}
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button
                 onClick={() => consentModal.resolve?.(false)}
                 style={{
@@ -571,21 +646,22 @@ export default function App() {
       {result && (
         <section style={{
           background: "rgba(15,23,42,0.6)", border: "1px solid #1e293b",
-          borderRadius: 10, padding: 18, marginBottom: 20
+          borderRadius: 10, padding: 16, marginBottom: 18
         }}>
           {/* Outcome Header */}
           <div style={{
             background: OUTCOME_STYLES[result.outcome].bg,
             border: `1px solid ${OUTCOME_STYLES[result.outcome].border}`,
-            borderRadius: 8, padding: "14px 18px", marginBottom: 16,
+            borderRadius: 8, padding: "12px 16px", marginBottom: 14,
             display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10
           }}>
             <div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: OUTCOME_STYLES[result.outcome].text }}>
+              <div style={{ fontSize: 19, fontWeight: 800, color: OUTCOME_STYLES[result.outcome].text }}>
                 {result.outcomeLabel}
               </div>
               <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
                 Inference Source: <strong>{result.inferenceSource}</strong> &nbsp;·&nbsp; {result.durationMs}ms
+                &nbsp;·&nbsp; Rules: v{result.rulesVersion} ({result.rulesSource})
                 &nbsp;·&nbsp; Lang: {result.languageLabel}
                 {result.piiRedacted && " · PII Redacted"}
                 {result.truncated && " · Truncated (2000 chars)"}
@@ -596,35 +672,33 @@ export default function App() {
               <div style={{
                 fontSize: 11, background: "rgba(245,158,11,0.15)",
                 border: "1px solid rgba(245,158,11,0.3)",
-                color: "#fcd34d", borderRadius: 6, padding: "4px 10px"
+                color: "#fcd34d", borderRadius: 6, padding: "3px 8px"
               }}>
-                🔍 PII Detected: {result.piiDetected.join(", ")}
+                🔍 PII: {result.piiDetected.join(", ")}
               </div>
             )}
           </div>
 
-          {/* AI Explanation / Summary */}
           {result.aiSummary && (
-            <div style={{ marginBottom: 16 }}>
+            <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 4 }}>
                 Analysis Summary:
               </div>
               <div style={{
                 background: "rgba(6,182,212,0.06)", borderLeft: "3px solid #06b6d4",
-                borderRadius: 4, padding: "8px 12px", fontSize: 13, lineHeight: 1.5, color: "#cbd5e1"
+                borderRadius: 4, padding: "8px 12px", fontSize: 12.5, lineHeight: 1.5, color: "#cbd5e1"
               }}>
                 {result.aiSummary}
               </div>
             </div>
           )}
 
-          {/* Matched Signals & Evidence */}
           {result.signals.length > 0 ? (
-            <div style={{ marginBottom: 16 }}>
+            <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
                 Detected Red Flags ({result.signals.length}):
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {result.signals.map((sig) => (
                   <div
                     key={sig.id}
@@ -648,7 +722,7 @@ export default function App() {
                         {sig.severity}
                       </span>
                     </div>
-                    <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 4 }}>
+                    <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 3 }}>
                       {sig.description}
                     </div>
                     <div style={{ fontSize: 11, color: "#06b6d4" }}>
@@ -662,15 +736,14 @@ export default function App() {
             <div style={{
               background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.2)",
               color: "#6ee7b7", padding: "8px 12px", borderRadius: 6,
-              fontSize: 12, marginBottom: 16
+              fontSize: 12, marginBottom: 14
             }}>
               ✅ No deterministic fraud patterns detected.
             </div>
           )}
 
-          {/* Actionable Recommendations */}
           {result.recommendations.length > 0 && (
-            <div style={{ marginBottom: 16 }}>
+            <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
                 Recommended Safety Actions:
               </div>
@@ -685,7 +758,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Dynamic Routing Trace */}
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
               Dynamic Routing Trace:
@@ -700,7 +772,7 @@ export default function App() {
                   <span style={{ color: statusColor(item.status), flexShrink: 0 }}>
                     {statusIcon(item.status)}
                   </span>
-                  <span style={{ fontWeight: 700, color: "#cbd5e1", minWidth: 170, flexShrink: 0 }}>
+                  <span style={{ fontWeight: 700, color: "#cbd5e1", minWidth: 160, flexShrink: 0 }}>
                     {item.step}:
                   </span>
                   <span style={{ color: "#64748b" }}>{item.detail}</span>
@@ -714,7 +786,7 @@ export default function App() {
       {/* Footer */}
       <footer style={{
         textAlign: "center", fontSize: 11, color: "#475569",
-        borderTop: "1px solid #1e293b", paddingTop: 12
+        borderTop: "1px solid #1e293b", paddingTop: 10
       }}>
         🔒 Privacy Notice: Local-only scans execute strictly on-device via Gemini Nano.
         Pattern-based PII redaction masks sensitive numbers prior to any cloud transmission.
