@@ -266,24 +266,54 @@ a:focus-visible {
 .gemini-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  max-width: 100%;
   font-size: 11.5px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--text-soft);
-  padding: 7px 13px;
+  padding: 7px 11px 7px 9px;
   border-radius: 999px;
-  background: rgba(10, 18, 32, 0.72);
-  border: 1px solid rgba(125, 211, 252, 0.16);
+  background: rgba(10, 18, 32, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  box-shadow: 0 12px 30px -22px rgba(2, 6, 23, 1);
   backdrop-filter: blur(8px);
 }
 
+.gemini-pill .g {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.gemini-pill .label {
+  letter-spacing: -0.005em;
+}
+
 .gemini-pill .spark {
-  color: var(--accent-sky);
-  font-size: 12px;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  display: block;
+  color: #7dd3fc;
 }
 
 .gemini-pill .sep {
-  color: #334155;
+  width: 1px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 1px;
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.gemini-pill .status {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--text-dim);
+  text-transform: lowercase;
 }
 
 /* ---------------------------------------------------------------- hero */
@@ -1427,6 +1457,17 @@ a:focus-visible {
   .topbar {
     justify-content: flex-start;
     margin-bottom: 12px;
+  }
+
+  .gemini-pill {
+    gap: 7px;
+    font-size: 11px;
+    padding: 6px 10px 6px 8px;
+  }
+
+  .gemini-pill .sep,
+  .gemini-pill .status {
+    display: none;
   }
 
   .card {
