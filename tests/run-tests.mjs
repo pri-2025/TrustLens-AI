@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const mock = path.join(here, "mocks", "firebase-sdk.mjs");
 
-const SUITES = ["phase3-eval.mjs", "stageB-eval.mjs"];
+const SUITES = ["phase3-eval.mjs", "stageB-eval.mjs", "remote-config-eval.mjs"];
 
 const env = {
   VITE_FIREBASE_API_KEY: "test-api-key",
@@ -52,7 +52,10 @@ await build({
   },
   define: {
     "import.meta.env": JSON.stringify(env),
-    self: "globalThis"
+    self: "globalThis",
+    // Browser-shaped runtime: the Remote Config tier logic is guarded by
+    // `typeof window === "undefined"`, so tests must provide one.
+    window: "globalThis"
   }
 });
 

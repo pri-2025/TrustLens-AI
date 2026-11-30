@@ -58,21 +58,24 @@
 - [x] Dual build targets: `build:web` (`dist-web/`, recaptcha) and `build:extension` (`dist-extension/`, debug, MV3 CSP).
 - [x] `firebase.json` for Firebase Hosting (SPA rewrite + CSP and security headers).
 - [x] Apache-2.0 `LICENSE` repaired (previously MIT/Babel text); repo freed of committed build output.
-- [ ] Remote Config integration verified end-to-end (code exists in `src/remoteConfig.ts`; console setup and fetch not yet run).
-  - [ ] Publish `scam_rules_v1`, `cloud_enabled`, `cloud_request_cap` in the console.
-  - [ ] Confirm remote → cache → bundled fallback order in a browser.
+- [x] Remote Config: `remote → cached → bundled` resolution, whole-payload rejection, truthful source badge (`Value.getSource()`), rule count + `updatedAt`, "Refresh rules", real-time `onConfigUpdate` (feature-detected).
+- [x] Remote Config verified against the real module + mocked SDK (45 assertions: fetch failure, invalid JSON, invalid regex, oversized payload, ReDoS, kill switch, cap, cached fallback, bundled fallback, recovery).
+- [x] Pipeline consumes the loaded rules and reports version/source/count/`updatedAt` in the routing trace; config warnings surface in the trace and the badge.
+- [x] `remote-config/scam_rules_v1.json` demo push (v1.1.0, adds `RULE_DIGITAL_ARREST`) + `docs/REMOTE_CONFIG_DEMO.md` with console steps and rollback.
+- [ ] Publish `scam_rules_v1` / `cloud_enabled` / `cloud_request_cap` in the Firebase console and see the badge flip to `remote` (manual, needs your project).
+- [ ] Remote Config confirmed inside the unpacked extension build (same code path; not yet run in Chrome).
 - [ ] reCAPTCHA Enterprise provider verified on the hosted domain.
 - [!] **PHASE 3 GATE:** Remote Config verification + first successful hosted cloud scan.
 
 ---
 
-## Phase 4: Evaluation & Benchmarking [ ]
-- [ ] Build standalone evaluation script with synthetic test dataset (scams, Hinglish, legit notices, injection).
-- [ ] Benchmark latency, accuracy, and false-positive / false-negative rates across:
-  - Rules-only mode
-  - Rules + Gemini Nano mode
-  - Full hybrid pipeline
-- [ ] Document evaluation results in `docs/EVALUATION.md`.
+## Phase 4: Evaluation & Benchmarking [/]
+- [x] Standalone evaluation script with a synthetic dataset (`eval/dataset.json`: 46 messages, 22 legit = 47.8%).
+- [x] Rules-only benchmark: `npm run eval` → `eval/RESULTS.md` (confusion matrix, precision, recall, FNR, FPR, per-category, every misclassification with reason).
+- [x] `#/eval` in-app harness for three configs (rules / rules + Nano / rules + Nano + cloud) with one up-front consent, JSON + Markdown export.
+- [ ] Record Rules + Gemini Nano numbers in a real Chrome profile.
+- [ ] Record full hybrid (cloud) numbers, with App Check healthy.
+- [ ] Threshold tuning based on measured misses (out of scope until Nano/cloud numbers exist).
 - [!] **PHASE 4 GATE:** Evaluation benchmark review.
 
 ---

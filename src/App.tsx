@@ -116,6 +116,13 @@ const OUTCOME_STYLES: Record<
   }
 };
 
+function formatRulesUpdatedAt(updatedAt?: string): string {
+  if (!updatedAt) return "unknown";
+  const parsed = new Date(updatedAt);
+  if (Number.isNaN(parsed.getTime())) return updatedAt;
+  return parsed.toISOString().slice(0, 10);
+}
+
 const SEVERITY_COLOR: Record<string, string> = {
   critical: "#f43f5e",
   high: "#f59e0b",
@@ -317,14 +324,25 @@ export default function App() {
         {/* Remote Config Rules Badge */}
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ color: "#94a3b8" }}>Rules:</span>
-          <span style={{
-            padding: "2px 7px", borderRadius: 10, fontWeight: 600,
-            background: rulesState?.source === "remote" ? "rgba(16,185,129,0.15)" : "rgba(6,182,212,0.15)",
-            color: rulesState?.source === "remote" ? "#6ee7b7" : "#06b6d4",
-            border: `1px solid ${rulesState?.source === "remote" ? "rgba(16,185,129,0.3)" : "rgba(6,182,212,0.3)"}`
-          }}>
+          <span
+            title={`updatedAt: ${rulesState?.updatedAt || "unknown"}`}
+            style={{
+              padding: "2px 7px", borderRadius: 10, fontWeight: 600,
+              background: rulesState?.source === "remote" ? "rgba(16,185,129,0.15)" : "rgba(6,182,212,0.15)",
+              color: rulesState?.source === "remote" ? "#6ee7b7" : "#06b6d4",
+              border: `1px solid ${rulesState?.source === "remote" ? "rgba(16,185,129,0.3)" : "rgba(6,182,212,0.3)"}`
+            }}
+          >
             v{rulesState?.rulesVersion || "1.0.0"} ({rulesState?.source || "bundled"})
           </span>
+          <span style={{ color: "#64748b" }}>
+            {rulesState?.ruleCount ?? 0} rules · updated {formatRulesUpdatedAt(rulesState?.updatedAt)}
+          </span>
+          {rulesState?.lastError && (
+            <span style={{ color: "#fcd34d" }} title="Previous valid rules kept">
+              ⚠ {rulesState.lastError}
+            </span>
+          )}
           <button
             onClick={handleRefreshRules}
             disabled={isRefreshingRules}
@@ -333,7 +351,7 @@ export default function App() {
               textDecoration: "underline", cursor: "pointer", fontSize: 11, padding: 0
             }}
           >
-            {isRefreshingRules ? "Checking…" : "Refresh"}
+            {isRefreshingRules ? "Checking…" : "Refresh rules"}
           </button>
         </div>
 

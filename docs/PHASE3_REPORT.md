@@ -190,3 +190,48 @@ npm run build:extension           # -> dist-extension/
 
 This is an honest platform limitation, not an app bug: the extension build forces
 `VITE_APPCHECK_MODE=debug`, the hosted web build forces `recaptcha`.
+
+---
+
+## 8. Step 3 — build config, Remote Config, evaluation (30 Nov 2026)
+
+### 8.1 Build config from a clean clone
+
+`.env.web` and `.env.extension` are **tracked** (allow-listed as `!.env.web`, `!.env.extension`), so the
+mode is not left to a developer's `.env.local`. Verified with a fresh clone + `npm ci` + both builds;
+see §3 of the final report for the exact commands and exit codes.
+
+### 8.2 Remote Config — what changed and why
+
+| Area | Before | Now |
+|---|---|---|
+| SDK loading | static import, Firebase required to evaluate rules | **dynamic import** inside `initRemoteConfig`; rules engine and Node eval need no Firebase |
+| Source label | anything non-cache was called "remote" (including the SDK's own defaults) | `remote` only when `Value.getSource() === "remote"` |
+| Bad payload | kept previous rules but no UI signal | `lastError = REMOTE_PAYLOAD_REJECTED`, shown in the badge and the routing trace |
+| Validation | no duplicate-id check | duplicates rejected; whole payload rejected on any failure |
+| UI | version + source | version, source, rule count, `updatedAt`, warning, **Refresh rules** |
+| Real-time | unguarded attempt | feature-detected `onConfigUpdate` (firebase 12.19.0 / @firebase/remote-config 0.9.2); stream failure non-fatal |
+
+Tests: `tests/remote-config-eval.mjs`, 45 assertions, real module + mocked SDK.
+
+### 8.3 Evaluation
+
+`npm run eval` (tsx) over `eval/dataset.json`:
+precision 0.933 · recall 0.583 · false-negative rate 0.417 · false-positive rate 0.045 · accuracy 0.761
+(46 messages, 22 legit). Ten scams missed — listed individually in `eval/RESULTS.md`.
+
+---
+
+## 9. Verification status — Steps 3a/3b/3c
+
+| Item | Status | Evidence |
+|---|---|---|
+| `.env.web` / `.env.extension` tracked | **VERIFIED** | `git ls-files`, `git check-ignore` |
+| Fresh clone + `npm ci` + both builds | **VERIFIED** | see final report (exit codes) |
+| Remote Config suite (45 assertions) | **VERIFIED** | `npm test` |
+| Full test suite | **VERIFIED** | 120 assertions, 0 failures |
+| Rules-only evaluation | **VERIFIED** | `npm run eval` → `eval/RESULTS.md` |
+| `#/eval` page renders with dataset + consent gate | **VERIFIED** | rendered in the preview browser |
+| `#/eval` full run in-browser (metrics/export) | **UNVERIFIED** | page render only; the run button was not executed to completion |
+| Remote Config published template applied in a browser | **UNVERIFIED** | needs console publish |
+| Remote Config inside unpacked extension | **UNVERIFIED** | needs Chrome |

@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.tsx';
+import EvalPanel from './EvalPanel.tsx';
 import './index.css';
 import { getFirebaseApp } from './firebase.ts';
 
@@ -11,8 +12,11 @@ try {
   console.warn('[TrustLens] Startup initialization notice:', e);
 }
 
+// Hidden developer route: #/eval runs the evaluation dataset in this browser.
+const isEvalRoute = window.location.hash.startsWith('#/eval');
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {isEvalRoute ? <EvalPanel /> : <App />}
   </React.StrictMode>
 );

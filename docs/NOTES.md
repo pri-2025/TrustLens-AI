@@ -241,3 +241,36 @@ extension build. The web build has no public dir and is served by `firebase.json
 packages to `tests/mocks/firebase-sdk.mjs` and replacing `import.meta.env` with a static dev config.
 The former `patch-test-dist.mjs` / committed `.test-dist/` workflow (and `tests/synthetic-eval.mjs`,
 which re-implemented the PII/rules logic instead of importing it) has been removed.
+
+---
+
+## 6. Step 3 addendum — Remote Config, build config, evaluation
+
+### 6.1 Build config is reproducible from a clone
+`.env.web` (`VITE_APPCHECK_MODE=recaptcha`) and `.env.extension` (`VITE_APPCHECK_MODE=debug`) are
+**tracked** files, allow-listed in `.gitignore` (`!.env.web`, `!.env.extension`). Vite loads them by mode,
+so `npm run build:web` / `npm run build:extension` never depend on a developer's `.env.local`.
+Secrets stay in `.env.local` only.
+
+### 6.2 Remote Config contract
+- Resolution is `remote → cached (localStorage) → bundled defaults`; if all fail the app still classifies
+  with the bundled rules. Firebase is **dynamically imported**, so the rules engine and the Node eval
+  never need the SDK.
+- "remote" is only claimed when `Value.getSource() === "remote"`; the SDK's own `defaultConfig` is not
+  mistaken for a published template.
+- A payload that fails ANY check is rejected whole (previous rules stay) and surfaced as
+  `REMOTE_PAYLOAD_REJECTED` in `ActiveRulesState.lastError`, the UI badge and the routing trace.
+- Real-time `onConfigUpdate` (SDK 0.9.2 via firebase 12.19.0) is feature-detected; stream errors are
+  non-fatal and logged without leaking data.
+- Rule sets: bundled `1.0.0` = 6 rules; demo push `remote-config/scam_rules_v1.json` = `1.1.0` = 7 rules
+  (adds `RULE_DIGITAL_ARREST`, which feeds the non-override HIGH_RISK path).
+
+### 6.3 Evaluation harness
+- `eval/dataset.json` — 46 synthetic messages, 22 legit (47.8%), RFC 2606 domains and fake numbers only.
+- `npm run eval` (tsx) runs rules-only against the real `src/rules.ts` + `src/classify.ts` and writes
+  `eval/RESULTS.md` (confusion matrix, precision/recall/FNR/FPR/accuracy, per-category, every miss).
+- `src/classify.ts` was extracted from `pipeline.ts` precisely so the harness runs without Firebase or a
+  browser; `pipeline.ts` re-exports the same functions, so behaviour is unchanged.
+- `#/eval` in the web app runs three configs (rules / rules+Nano / rules+Nano+cloud) with one up-front
+  consent, the real cap, App Check and `cloud_enabled`; exports JSON and Markdown. Nano and cloud numbers
+  are machine-specific and are never pre-filled.

@@ -1,32 +1,28 @@
 /**
- * Remote Config Management for TrustLens AI
+ * Remote Config for TrustLens AI
  *
- * Implements tiered rules resolution:
- *   1. Remote Config (scam_rules_v1)
- *   2. Cached Valid Config (localStorage or chrome.storage)
- *   3. Bundled Default Config (src/rules.default.json)
+ * Tiered rules resolution — the app always works with ZERO Remote Config dependency:
+ *   1. Remote Config (`scam_rules_v1`)   -> source: "remote"
+ *   2. Cached valid payload (localStorage) -> source: "cached"
+ *   3. Bundled defaults (src/rules.default.json) -> source: "bundled"
  *
- * Safety & ReDoS Verification:
- * - Payload size capped at 128 KB
- * - Maximum 30 rules, maximum 10 patterns per rule, max 300 chars per pattern
- * - Regex validation & nested quantifier checks reject ReDoS vulnerabilities
- * - The entire payload is rejected if ANY rule fails validation, keeping existing rules safe
+ * Parameters:
+ *   - scam_rules_v1     (JSON string, validated before use)
+ *   - cloud_enabled     (boolean kill switch, default true)
+ *   - cloud_request_cap (number, default 15)
  *
- * Parameters supported:
- * - scam_rules_v1 (JSON string)
- * - cloud_enabled (boolean, default true)
- * - cloud_request_cap (number, default 15)
+ * Safety:
+ *   - A remote payload that fails ANY check is rejected WHOLE; the previously active
+ *     rules stay in force (never a partially applied rule set).
+ *   - Payload cap 128 KB, <= 30 rules, <= 15 patterns/rule, <= 350 chars/pattern.
+ *   - Every pattern must compile inside try/catch and must not contain nested quantifiers.
+ *
+ * The Firebase SDK is imported dynamically: the rules engine (and the Node evaluation
+ * harness) must not require Firebase or a browser to run.
  */
 
-import {
-  getRemoteConfig,
-  fetchAndActivate,
-  getValue,
-  onConfigUpdate,
-  type RemoteConfig
-} from "firebase/remote-config";
-import { getFirebaseApp } from "./firebase";
 import defaultRulesJson from "./rules.default.json";
+import type { RemoteConfig } from "firebase/remote-config";
 
 export interface SerializedRule {
   id: string;
@@ -47,13 +43,22 @@ export interface RulesPayload {
 
 export type ConfigSource = "remote" | "cached" | "bundled";
 
+export type ConfigErrorCode =
+  | "REMOTE_FETCH_FAILED"
+  | "REMOTE_PAYLOAD_REJECTED"
+  | "CACHE_UNREADABLE"
+  | null;
+
 export interface ActiveRulesState {
   payload: RulesPayload;
   source: ConfigSource;
   rulesVersion: string;
   updatedAt: string;
+  ruleCount: number;
   cloudEnabled: boolean;
   cloudRequestCap: number;
+  /** Last non-fatal configuration problem, for the UI. Never contains message text. */
+  lastError: string | null;
 }
 
 const STORAGE_KEY = "trustlens_cached_rules_v1";
@@ -62,20 +67,24 @@ const MAX_RULE_COUNT = 30;
 const MAX_PATTERNS_PER_RULE = 15;
 const MAX_PATTERN_LENGTH = 350;
 
-// ReDoS prevention: detect nested quantifiers like (a+)+, (.*)*, ([a-z]+)+
+// ReDoS prevention: nested quantifiers such as (a+)+, (.*)*, ([a-z]+)+, (a+)*
 const DANGEROUS_NESTED_QUANTIFIERS = /\([^)]*[+*]\)[+*]|\([^)]*\?[+*]\)[+*]/;
 
-// In-memory active configuration
+const bundledPayload = defaultRulesJson as RulesPayload;
+
 let activeConfigState: ActiveRulesState = {
-  payload: defaultRulesJson as RulesPayload,
+  payload: bundledPayload,
   source: "bundled",
-  rulesVersion: (defaultRulesJson as RulesPayload).rulesVersion,
-  updatedAt: (defaultRulesJson as RulesPayload).updatedAt,
+  rulesVersion: bundledPayload.rulesVersion,
+  updatedAt: bundledPayload.updatedAt,
+  ruleCount: bundledPayload.rules.length,
   cloudEnabled: true,
-  cloudRequestCap: 15
+  cloudRequestCap: 15,
+  lastError: null
 };
 
 let remoteConfigInstance: RemoteConfig | null = null;
+let realtimeUnsubscribe: (() => void) | null = null;
 const listeners = new Set<(state: ActiveRulesState) => void>();
 
 function notifyListeners() {
@@ -83,7 +92,7 @@ function notifyListeners() {
     try {
       listener(activeConfigState);
     } catch {
-      // Ignore listener errors
+      // Listener errors must never break config handling.
     }
   });
 }
@@ -98,16 +107,46 @@ export function getActiveRulesState(): ActiveRulesState {
   return activeConfigState;
 }
 
+/** Applies a rules payload while keeping the current cloud flags unless overridden. */
+function setRules(
+  payload: RulesPayload,
+  source: ConfigSource,
+  flags?: { cloudEnabled?: boolean; cloudRequestCap?: number },
+  lastError: string | null = null
+) {
+  activeConfigState = {
+    payload,
+    source,
+    rulesVersion: payload.rulesVersion,
+    updatedAt: payload.updatedAt,
+    ruleCount: payload.rules.length,
+    cloudEnabled: flags?.cloudEnabled ?? activeConfigState.cloudEnabled,
+    cloudRequestCap: flags?.cloudRequestCap ?? activeConfigState.cloudRequestCap,
+    lastError
+  };
+  notifyListeners();
+}
+
+function setLastError(lastError: string | null) {
+  activeConfigState = { ...activeConfigState, lastError };
+  notifyListeners();
+}
+
 /**
- * Validates untrusted rule payloads (from remote or cache).
- * Returns validated RulesPayload or null if invalid.
+ * Validates an untrusted rules payload (remote or cached).
+ * Returns the payload only if EVERY rule passes; otherwise null (reject whole).
  */
 export function validateRulesPayload(raw: unknown): RulesPayload | null {
   if (!raw || typeof raw !== "object") return null;
 
-  const serialized = JSON.stringify(raw);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(raw);
+  } catch {
+    return null;
+  }
   if (serialized.length > MAX_PAYLOAD_SIZE) {
-    console.warn("[TrustLens] Rules payload exceeds maximum allowed size (128 KB). Rejected.");
+    console.warn("[TrustLens] Rules payload exceeds the 128 KB cap. Rejected.");
     return null;
   }
 
@@ -116,8 +155,15 @@ export function validateRulesPayload(raw: unknown): RulesPayload | null {
   if (typeof obj.updatedAt !== "string" || !obj.updatedAt.trim()) return null;
   if (!Array.isArray(obj.rules) || obj.rules.length === 0 || obj.rules.length > MAX_RULE_COUNT) return null;
 
+  const seenIds = new Set<string>();
+
   for (const rule of obj.rules) {
-    if (!rule.id || typeof rule.id !== "string") return null;
+    if (!rule || typeof rule !== "object") return null;
+    if (!rule.id || typeof rule.id !== "string" || !rule.id.trim()) return null;
+    // Duplicate ids would make evidence/trace ambiguous.
+    if (seenIds.has(rule.id)) return null;
+    seenIds.add(rule.id);
+
     if (!rule.name || typeof rule.name !== "string") return null;
     if (!["critical", "high", "medium", "low"].includes(rule.severity)) return null;
     if (!rule.description || typeof rule.description !== "string") return null;
@@ -132,17 +178,16 @@ export function validateRulesPayload(raw: unknown): RulesPayload | null {
         return null;
       }
 
-      // Check for ReDoS risk
       if (DANGEROUS_NESTED_QUANTIFIERS.test(pat)) {
-        console.warn(`[TrustLens] Potentially dangerous regex rejected (nested quantifiers): ${pat}`);
+        console.warn(`[TrustLens] Rejected pattern with nested quantifiers (ReDoS risk): ${pat}`);
         return null;
       }
 
-      // Test compilation
       try {
+        // Flags are validated too: an invalid flag string would throw here.
         new RegExp(pat, rule.flags || "gi");
       } catch (compileErr) {
-        console.warn(`[TrustLens] Regex compilation failed for pattern "${pat}":`, compileErr);
+        console.warn(`[TrustLens] Rejected uncompilable pattern "${pat}":`, compileErr);
         return null;
       }
     }
@@ -151,184 +196,193 @@ export function validateRulesPayload(raw: unknown): RulesPayload | null {
   return raw as RulesPayload;
 }
 
-/**
- * Load cached config from localStorage (or fallback)
- */
-export function loadCachedConfig(): RulesPayload | null {
+function getStorage(): Storage | null {
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return validateRulesPayload(parsed);
-      }
-    }
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
   } catch {
-    // Storage access unavailable
+    // Storage access can throw in restricted contexts.
   }
   return null;
 }
 
-/**
- * Save valid config to local cache
- */
-function saveConfigToCache(payload: RulesPayload) {
+/** Loads a previously validated payload from the local cache. */
+export function loadCachedConfig(): RulesPayload | null {
+  const storage = getStorage();
+  if (!storage) return null;
+
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    }
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return validateRulesPayload(JSON.parse(raw));
   } catch {
-    // Storage full or unavailable
+    return null;
   }
 }
 
+function saveConfigToCache(payload: RulesPayload) {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Quota exceeded or storage unavailable: caching is best effort.
+  }
+}
+
+function clearCache() {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** Re-reads scam_rules_v1 / cloud_enabled / cloud_request_cap from an activated config. */
+function applyRemoteValues(
+  read: (key: string) => { asString(): string; asBoolean(): boolean; asNumber(): number; getSource?: () => string }
+): boolean {
+  const rulesValue = read("scam_rules_v1");
+  const cloudEnabled = read("cloud_enabled").asBoolean();
+  const cloudCapRaw = read("cloud_request_cap").asNumber();
+  const cloudRequestCap = cloudCapRaw > 0 ? cloudCapRaw : 15;
+
+  // Only trust the rules payload when the SDK says it came from the server.
+  // Without that check, the SDK's own defaultConfig would be mislabelled as "remote".
+  const fromServer = typeof rulesValue.getSource === "function"
+    ? rulesValue.getSource() === "remote"
+    : Boolean(rulesValue.asString());
+
+  const flags = { cloudEnabled, cloudRequestCap };
+
+  if (!fromServer) {
+    // Not published (or fetch didn't land): keep cached/bundled rules, apply the flags.
+    activeConfigState = { ...activeConfigState, cloudEnabled, cloudRequestCap, lastError: null };
+    notifyListeners();
+    return false;
+  }
+
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(rulesValue.asString());
+  } catch {
+    setLastError("REMOTE_PAYLOAD_REJECTED");
+    return false;
+  }
+
+  const validated = validateRulesPayload(parsed);
+  if (!validated) {
+    // Reject whole payload; previous rules stay active.
+    activeConfigState = { ...activeConfigState, cloudEnabled, cloudRequestCap, lastError: "REMOTE_PAYLOAD_REJECTED" };
+    notifyListeners();
+    return false;
+  }
+
+  saveConfigToCache(validated);
+  setRules(validated, "remote", flags);
+  return true;
+}
+
+type RemoteConfigSdk = typeof import("firebase/remote-config");
+let sdkPromise: Promise<RemoteConfigSdk> | null = null;
+
+function loadSdk(): Promise<RemoteConfigSdk> {
+  if (!sdkPromise) sdkPromise = import("firebase/remote-config");
+  return sdkPromise;
+}
+
 /**
- * Initialize Remote Config with fallback tier:
- * Remote -> Cached -> Bundled
+ * Initializes Remote Config. Never throws: the app must keep working offline,
+ * with no project, or with a rejected payload.
  */
 export async function initRemoteConfig(): Promise<ActiveRulesState> {
-  // 1. First check if cached valid config exists
+  // Tier 2: cached payload is usable before any network call.
   const cached = loadCachedConfig();
   if (cached) {
-    activeConfigState = {
-      payload: cached,
-      source: "cached",
-      rulesVersion: cached.rulesVersion,
-      updatedAt: cached.updatedAt,
-      cloudEnabled: activeConfigState.cloudEnabled,
-      cloudRequestCap: activeConfigState.cloudRequestCap
-    };
-    notifyListeners();
+    setRules(cached, "cached");
   }
 
-  // 2. Fetch and activate Remote Config if in browser
-  if (typeof window !== "undefined") {
+  // Tier 1: fetch the remote template. Only in a browser-like runtime.
+  if (typeof window === "undefined") {
+    return activeConfigState;
+  }
+
+  try {
+    const [{ getRemoteConfig, fetchAndActivate, getValue, onConfigUpdate }, { getFirebaseApp }] =
+      await Promise.all([loadSdk(), import("./firebase")]);
+
+    const app = getFirebaseApp();
+    remoteConfigInstance = getRemoteConfig(app);
+    remoteConfigInstance.settings = {
+      minimumFetchIntervalMillis: 300000, // 5 minutes
+      fetchTimeoutMillis: 10000
+    };
+    remoteConfigInstance.defaultConfig = {
+      scam_rules_v1: JSON.stringify(bundledPayload),
+      cloud_enabled: true,
+      cloud_request_cap: 15
+    };
+
+    await fetchAndActivate(remoteConfigInstance);
+    applyRemoteValues((key) => getValue(remoteConfigInstance!, key));
+
+    // Real-time updates: supported by @firebase/remote-config 0.9.x (installed: firebase 12.19.0).
+    // Guarded by feature detection; the stream erroring must not affect the app.
     try {
-      const app = getFirebaseApp();
-      remoteConfigInstance = getRemoteConfig(app);
-      remoteConfigInstance.settings = {
-        minimumFetchIntervalMillis: 300000, // 5 minutes in production
-        fetchTimeoutMillis: 10000
-      };
-
-      // Set default parameters
-      remoteConfigInstance.defaultConfig = {
-        scam_rules_v1: JSON.stringify(defaultRulesJson),
-        cloud_enabled: true,
-        cloud_request_cap: 15
-      };
-
-      // Attempt fetch & activate
-      await fetchAndActivate(remoteConfigInstance);
-
-      // Read remote values
-      const remoteRulesVal = getValue(remoteConfigInstance, "scam_rules_v1").asString();
-      const cloudEnabledVal = getValue(remoteConfigInstance, "cloud_enabled").asBoolean();
-      const cloudCapVal = getValue(remoteConfigInstance, "cloud_request_cap").asNumber();
-
-      let validatedPayload: RulesPayload | null = null;
-      try {
-        if (remoteRulesVal) {
-          const parsed = JSON.parse(remoteRulesVal);
-          validatedPayload = validateRulesPayload(parsed);
-        }
-      } catch {
-        // Fallback to cache/bundle
-      }
-
-      if (validatedPayload) {
-        saveConfigToCache(validatedPayload);
-        activeConfigState = {
-          payload: validatedPayload,
-          source: "remote",
-          rulesVersion: validatedPayload.rulesVersion,
-          updatedAt: validatedPayload.updatedAt,
-          cloudEnabled: cloudEnabledVal ?? true,
-          cloudRequestCap: cloudCapVal > 0 ? cloudCapVal : 15
-        };
-        console.log(`[TrustLens] Remote Config loaded: rules v${validatedPayload.rulesVersion}`);
-      } else {
-        // Remote config was invalid or missing; maintain cache or bundle but update flags
-        activeConfigState.cloudEnabled = cloudEnabledVal ?? true;
-        activeConfigState.cloudRequestCap = cloudCapVal > 0 ? cloudCapVal : 15;
-      }
-
-      notifyListeners();
-
-      // Listen for real-time config updates if supported
-      try {
-        if (typeof onConfigUpdate === "function") {
-          onConfigUpdate(remoteConfigInstance, {
-            next: async () => {
-              console.log("[TrustLens] Real-time Remote Config update detected.");
-              await fetchAndActivate(remoteConfigInstance!);
-              const updatedRulesStr = getValue(remoteConfigInstance!, "scam_rules_v1").asString();
-              try {
-                const updatedParsed = JSON.parse(updatedRulesStr);
-                const valid = validateRulesPayload(updatedParsed);
-                if (valid) {
-                  saveConfigToCache(valid);
-                  activeConfigState.payload = valid;
-                  activeConfigState.source = "remote";
-                  activeConfigState.rulesVersion = valid.rulesVersion;
-                  activeConfigState.updatedAt = valid.updatedAt;
-                  notifyListeners();
-                }
-              } catch {
-                // Ignore malformed push
-              }
-            },
-            error: (err) => {
-              console.warn("[TrustLens] Remote Config real-time stream error:", err?.code || String(err));
-            },
-            complete: () => {
-              // Stream terminated — no action needed
+      if (typeof onConfigUpdate === "function" && !realtimeUnsubscribe) {
+        realtimeUnsubscribe = onConfigUpdate(remoteConfigInstance, {
+          next: async () => {
+            try {
+              if (!remoteConfigInstance) return;
+              await fetchAndActivate(remoteConfigInstance);
+              applyRemoteValues((key) => getValue(remoteConfigInstance!, key));
+              console.log("[TrustLens] Real-time Remote Config update applied.");
+            } catch {
+              // Ignore: the next manual refresh will catch up.
             }
-          });
-        }
-      } catch {
-        // Real-time listener not supported in current environment
+          },
+          error: (err: any) => {
+            // Streams need a live connection; failure is non-fatal by design.
+            console.warn("[TrustLens] Remote Config real-time stream unavailable:", err?.code || "stream-error");
+          },
+          complete: () => {
+            realtimeUnsubscribe = null;
+          }
+        });
       }
-
-    } catch (err) {
-      console.warn("[TrustLens] Remote Config fetch notice (using cache/bundled):", err);
+    } catch {
+      // Real-time not supported in this environment: manual refresh still works.
     }
+  } catch (err: any) {
+    // Tier 3: bundled (or the cached payload already applied above) stays in force.
+    setLastError(`REMOTE_FETCH_FAILED${err?.code ? `:${err.code}` : ""}`);
+    console.warn("[TrustLens] Remote Config fetch failed; using cached/bundled rules.");
   }
 
   return activeConfigState;
 }
 
-/**
- * Manual refresh trigger (used by UI "Refresh Rules" button)
- */
+/** Manual "Refresh rules" trigger used by the UI. Forces an immediate fetch. */
 export async function refreshRemoteConfig(): Promise<ActiveRulesState> {
-  if (remoteConfigInstance) {
-    try {
-      remoteConfigInstance.settings.minimumFetchIntervalMillis = 0; // force immediate fetch
-      await fetchAndActivate(remoteConfigInstance);
-      const remoteRulesVal = getValue(remoteConfigInstance, "scam_rules_v1").asString();
-      const cloudEnabledVal = getValue(remoteConfigInstance, "cloud_enabled").asBoolean();
-      const cloudCapVal = getValue(remoteConfigInstance, "cloud_request_cap").asNumber();
-
-      if (remoteRulesVal) {
-        const parsed = JSON.parse(remoteRulesVal);
-        const valid = validateRulesPayload(parsed);
-        if (valid) {
-          saveConfigToCache(valid);
-          activeConfigState = {
-            payload: valid,
-            source: "remote",
-            rulesVersion: valid.rulesVersion,
-            updatedAt: valid.updatedAt,
-            cloudEnabled: cloudEnabledVal ?? true,
-            cloudRequestCap: cloudCapVal > 0 ? cloudCapVal : 15
-          };
-          notifyListeners();
-        }
-      }
-    } catch (err) {
-      console.warn("[TrustLens] Manual Remote Config refresh notice:", err);
-    }
+  if (!remoteConfigInstance) {
+    return initRemoteConfig();
   }
+
+  try {
+    const { fetchAndActivate, getValue } = await loadSdk();
+    remoteConfigInstance.settings.minimumFetchIntervalMillis = 0;
+    await fetchAndActivate(remoteConfigInstance);
+    applyRemoteValues((key) => getValue(remoteConfigInstance!, key));
+  } catch (err: any) {
+    setLastError(`REMOTE_FETCH_FAILED${err?.code ? `:${err.code}` : ""}`);
+    console.warn("[TrustLens] Manual Remote Config refresh failed; keeping current rules.");
+  }
+
   return activeConfigState;
+}
+
+/** Dev/demo helper: forget the cached payload so the bundled defaults are used again. */
+export function clearCachedRules(): void {
+  clearCache();
 }

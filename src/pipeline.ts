@@ -28,7 +28,15 @@ import {
 } from "./firebase";
 import { getActiveRulesState } from "./remoteConfig";
 
-export type RiskOutcome = "HIGH_RISK" | "SUSPICIOUS" | "LOW_INDICATORS" | "CANT_TELL";
+import {
+  classifyFromRules,
+  isHighPrecisionCriticalCombo,
+  type RiskOutcome
+} from "./classify";
+
+export type { RiskOutcome };
+export { classifyFromRules, isHighPrecisionCriticalCombo };
+
 export type PrivacyMode = "local-only" | "balanced" | "cloud-assisted";
 export type InferenceSource = "RULES_ONLY" | "ON_DEVICE" | "CLOUD" | "NONE";
 
@@ -64,6 +72,11 @@ export interface PipelineOptions {
   privacyMode: PrivacyMode;
   requestCloudConsent?: (redactedTextPreview: string) => Promise<boolean>;
   forceCloud?: boolean;
+  /**
+   * Skip Gemini Nano entirely (rules -> optionally cloud).
+   * Used by the rules-only evaluation config and by `#/eval`.
+   */
+  disableOnDevice?: boolean;
 }
 
 let cloudRequestCounter = 0;
@@ -90,44 +103,6 @@ const OUTCOME_META: Record<
   LOW_INDICATORS: { label: "🟢 Low Indicators",   color: "emerald" },
   CANT_TELL:      { label: "⚪ Can't Tell",        color: "slate"   }
 };
-
-export function isHighPrecisionCriticalCombo(signals: RuleSignal[]): boolean {
-  const hasCredential = signals.some((s) => s.id === "RULE_OTP_PIN_REQUEST");
-  const hasUrgency    = signals.some((s) => s.id === "RULE_URGENCY_THREAT");
-  const hasLink       = signals.some((s) => s.id === "RULE_SUSPICIOUS_LINK");
-  const hasReward     = signals.some((s) => s.id === "RULE_FAKE_REWARD");
-  const hasImperson   = signals.some((s) => s.id === "RULE_IMPERSONATION");
-  const hasDigitalArrest = signals.some((s) => s.id === "RULE_DIGITAL_ARREST");
-
-  if (hasDigitalArrest) return true;
-
-  const criticalCount = signals.filter((s) => s.severity === "critical").length;
-  if (criticalCount >= 2) return true;
-  if (hasCredential && (hasUrgency || hasLink || hasImperson)) return true;
-  if (hasUrgency && (hasLink || hasReward)) return true;
-
-  return false;
-}
-
-export function classifyFromRules(signals: RuleSignal[], lang: DetectedLanguage): RiskOutcome {
-  if (isHighPrecisionCriticalCombo(signals)) {
-    return "HIGH_RISK";
-  }
-
-  const critical = signals.filter((s) => s.severity === "critical").length;
-  const high     = signals.filter((s) => s.severity === "high").length;
-  const medium   = signals.filter((s) => s.severity === "medium").length;
-
-  if (critical >= 1 || high >= 2) return "SUSPICIOUS";
-  if (high === 1 || medium >= 2)  return "SUSPICIOUS";
-  if (medium === 1)               return "LOW_INDICATORS";
-
-  if (lang === "unsupported") {
-    return "CANT_TELL";
-  }
-
-  return "LOW_INDICATORS";
-}
 
 interface ParsedAiResponse {
   outcome: RiskOutcome;
@@ -343,9 +318,17 @@ export async function runDetectionPipeline(
   const rulesResult = evaluateRules(trimmed);
   trace.push({
     step: "Rules Engine",
-    detail: `Rules v${rulesState.rulesVersion} (${rulesState.source}): ${rulesResult.summary}`,
+    detail: `Rules v${rulesState.rulesVersion} (${rulesState.source}, ${rulesState.ruleCount} rules, updated ${rulesState.updatedAt}): ${rulesResult.summary}`,
     status: rulesResult.criticalCount > 0 ? "warning" : "info"
   });
+
+  if (rulesState.lastError) {
+    trace.push({
+      step: "Config Warning",
+      detail: `${rulesState.lastError}: keeping the last valid rule set (v${rulesState.rulesVersion}, ${rulesState.source}).`,
+      status: "warning"
+    });
+  }
 
   // Fast-path: high-precision critical combination
   if (isHighPrecisionCriticalCombo(rulesResult.matchedSignals) && rulesResult.criticalCount >= 2) {
@@ -372,7 +355,7 @@ export async function runDetectionPipeline(
   }
 
   // 4. On-Device Inference (Gemini Nano)
-  if (!options.forceCloud && options.privacyMode !== "cloud-assisted") {
+  if (!options.forceCloud && !options.disableOnDevice && options.privacyMode !== "cloud-assisted") {
     try {
       trace.push({
         step: "Gemini Nano (On-Device)",

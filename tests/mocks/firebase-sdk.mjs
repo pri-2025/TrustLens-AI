@@ -14,6 +14,12 @@
 export const mockControl = {
   localCalls: [],
   cloudCalls: [],
+  /**
+   * Remote Config state for tests:
+   *   fail   -> fetchAndActivate rejects
+   *   values -> what the "server" returned (absent key => SDK default config)
+   */
+  remoteConfig: { fail: false, values: {} },
   /** @type {(model: string, prompt: string) => Promise<string>} */
   cloudImpl: async () => JSON.stringify({
     outcome: "SUSPICIOUS",
@@ -26,9 +32,12 @@ export const mockControl = {
   },
   /** @type {() => Promise<{ token: string }>} */
   tokenImpl: async () => ({ token: "mock-appcheck-token" }),
+  /** Set by onConfigUpdate so tests can simulate a real-time push. */
+  realtimeObserver: null,
   reset() {
     this.localCalls = [];
     this.cloudCalls = [];
+    this.remoteConfig = { fail: false, values: {} };
     this.cloudImpl = async () => JSON.stringify({
       outcome: "SUSPICIOUS",
       summary: "Mocked cloud analysis.",
@@ -107,22 +116,42 @@ export async function getToken() {
 export function getRemoteConfig() {
   return {
     settings: {},
-    defaultConfig: {}
+    defaultConfig: {},
+    app: {},
+    fetchTimeMillis: -1,
+    lastFetchStatus: "success"
   };
 }
 
 export async function fetchAndActivate() {
-  return false;
+  if (mockControl.remoteConfig.fail) {
+    const err = new Error("mock remote config fetch failed");
+    err.code = "remoteconfig/fetch-failed";
+    throw err;
+  }
+  return true;
 }
 
-export function getValue(_rc, key) {
+/**
+ * Mirrors the real Value contract, including getSource(): "remote" only when the
+ * value came from the server, "default" for the SDK defaultConfig.
+ */
+export function getValue(rc, key) {
+  const raw = mockControl.remoteConfig.values[key];
+  const fromServer = raw !== undefined;
+  const resolved = fromServer ? raw : rc?.defaultConfig?.[key];
+
   return {
-    asString: () => "",
-    asBoolean: () => true,
-    asNumber: () => (key === "cloud_request_cap" ? 15 : 0)
+    asString: () => String(resolved ?? ""),
+    asBoolean: () => resolved === true || resolved === 1 || resolved === "true" || resolved === "1",
+    asNumber: () => Number(resolved ?? 0) || 0,
+    getSource: () => (fromServer ? "remote" : "default")
   };
 }
 
-export function onConfigUpdate() {
-  return () => {};
+export function onConfigUpdate(_rc, observer) {
+  mockControl.remoteConfig.realtimeObserver = observer;
+  return () => {
+    mockControl.remoteConfig.realtimeObserver = null;
+  };
 }
