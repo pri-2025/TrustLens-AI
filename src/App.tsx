@@ -86,6 +86,18 @@ const SYNTHETIC_SAMPLES = [
   }
 ];
 
+const CLOUD_UNAVAILABLE_NOTICE =
+  "Cloud check isn't available right now. Your message stayed on your device, and this result comes from on-device checks only.";
+
+type Stage = "local-only" | "balanced" | "cloud-assisted" | "unknown";
+
+const STAGE_LABEL: Record<Stage, string> = {
+  "local-only": "On-device rules only",
+  balanced: "On-device checks, with a consent gate",
+  "cloud-assisted": "Consented cloud check",
+  unknown: "On-device checks"
+};
+
 const OUTCOME_STYLES: Record<
   RiskOutcome,
   { bg: string; border: string; text: string; badge: string }
@@ -144,6 +156,82 @@ function statusColor(status: string) {
   return "var(--text-muted, #64748b)";
 }
 
+const cardStyle: React.CSSProperties = {
+  background: "rgba(15,23,42,0.5)",
+  border: "1px solid #1e293b",
+  borderRadius: 10,
+  padding: "14px 16px",
+  marginBottom: 14
+};
+
+const stepLabelStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 20,
+  height: 20,
+  borderRadius: 10,
+  fontSize: 11,
+  fontWeight: 800,
+  background: "rgba(6,182,212,0.2)",
+  color: "#67e8f9",
+  border: "1px solid rgba(6,182,212,0.4)",
+  marginRight: 8,
+  flexShrink: 0
+};
+
+const STEPS = [
+  { n: 1, title: "Paste the message", detail: "Anything you were sent, in one box." },
+  { n: 2, title: "Choose what leaves your device", detail: "Local-only by default; cloud needs your consent." },
+  { n: 3, title: "Check it and see why", detail: "A verdict plus the exact lines behind it." }
+];
+
+function StepStrip() {
+  return (
+    <ol
+      style={{
+        listStyle: "none",
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+        gap: 8,
+        margin: "0 0 16px",
+        padding: 0
+      }}
+    >
+      {STEPS.map((s) => (
+        <li
+          key={s.n}
+          style={{
+            background: "rgba(15,23,42,0.55)",
+            border: "1px solid #1e293b",
+            borderRadius: 8,
+            padding: "9px 11px"
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", marginBottom: 2 }}>
+            <span style={stepLabelStyle}>{s.n}</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "#e2e8f0" }}>{s.title}</span>
+          </div>
+          <div style={{ fontSize: 11, color: "#64748b", lineHeight: 1.45 }}>{s.detail}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function sourceLabel(result: DetectionResult): string {
+  if (result.inferenceSource === "CLOUD") {
+    return "Cloud check (consented)";
+  }
+  if (result.inferenceSource === "ON_DEVICE") {
+    return "On-device model";
+  }
+  if (result.inferenceSource === "RULES_ONLY") {
+    return "On-device rules";
+  }
+  return "No analysis";
+}
+
 export default function App() {
   const [inputText, setInputText] = useState("");
   const [privacyMode, setPrivacyMode] = useState<PrivacyMode>("balanced");
@@ -152,7 +240,7 @@ export default function App() {
   const [isCheckingReadiness, setIsCheckingReadiness] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // App Check Diagnostic State
+  // App Check Diagnostic State (drawer only)
   const [appCheckDiag, setAppCheckDiag] = useState<AppCheckDiagnostic>(getAppCheckDiagnostic());
 
   // Remote Config Active Rules State
@@ -247,19 +335,12 @@ export default function App() {
 
   async function handleAnalyze() {
     if (!inputText.trim()) {
-      setErrorMsg("Please enter or select a message to analyze.");
+      setErrorMsg("Please enter or select a message to check.");
       return;
     }
 
-    // Pre-flight check: App Check misconfiguration check
-    const currentDiag = getAppCheckDiagnostic();
-    setAppCheckDiag(currentDiag);
-
-    // Every non-local mode may reach the cloud, so App Check must be healthy for all of them.
-    if (currentDiag.status === "error" && privacyMode !== "local-only") {
-      setErrorMsg(`Cloud blocked: App Check error (${currentDiag.errorCode}). ${currentDiag.message}`);
-      return;
-    }
+    // Refreshed for the drawer; a blocked cloud stage never stops the local check.
+    setAppCheckDiag(getAppCheckDiagnostic());
 
     setIsAnalyzing(true);
     setResult(null);
@@ -278,9 +359,8 @@ export default function App() {
       setResult(detResult);
       setSessionUsage(getCloudSessionUsage());
       setAppCheckDiag(getAppCheckDiagnostic());
-      if (detResult.error) setErrorMsg(detResult.error);
-    } catch (err: any) {
-      setErrorMsg(err?.message || String(err));
+    } catch {
+      setErrorMsg("Something went wrong while checking this message. Please try again.");
     } finally {
       setIsAnalyzing(false);
     }
@@ -292,235 +372,43 @@ export default function App() {
     readiness?.status === "downloading" ? "#06b6d4" :
     "#f43f5e";
 
+  // User asked for cloud but the message never reached it: say so once, in plain language.
+  const cloudBlockedNotice = Boolean(
+    result &&
+    privacyMode !== "local-only" &&
+    result.inferenceSource !== "CLOUD" &&
+    (appCheckDiag.status !== "ready" ||
+      appCheckDiag.acquired === false ||
+      result.trace.some((t) => t.status === "error" && /App Check|Cloud/i.test(t.step)))
+  );
+
+  const currentStage: Stage = privacyMode;
+
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "20px 16px", fontFamily: "inherit" }}>
+    <div style={{ maxWidth: 760, margin: "0 auto", padding: "22px 16px 28px", fontFamily: "inherit" }}>
       {/* Header */}
-      <header style={{ textAlign: "center", marginBottom: 16 }}>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-          <span style={{ fontSize: 28 }}>🛡️</span>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>
-            TrustLens AI
-          </h1>
-          <span style={{
-            fontSize: 11, fontWeight: 600,
-            background: "rgba(6,182,212,0.15)", color: "#06b6d4",
-            padding: "2px 8px", borderRadius: 12, border: "1px solid rgba(6,182,212,0.3)"
-          }}>
-            Phase 3
-          </span>
+      <header style={{ textAlign: "center", marginBottom: 18 }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <span style={{ fontSize: 26 }}>🛡️</span>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>TrustLens AI</h1>
         </div>
-        <p style={{ color: "#64748b", fontSize: 13, margin: 0 }}>
-          Privacy-First Hybrid Scam Message Analysis via Firebase AI Logic & Gemini Nano
+        <p style={{ color: "#94a3b8", fontSize: 13, margin: 0 }}>
+          Check a suspicious message. See why. Know what left your device.
         </p>
       </header>
 
-      {/* Rules Version & App Check Diagnostics Bar */}
-      <section style={{
-        background: "rgba(15,23,42,0.5)", border: "1px solid #1e293b",
-        borderRadius: 8, padding: "8px 12px", marginBottom: 12,
-        display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8,
-        fontSize: 11
-      }}>
-        {/* Remote Config Rules Badge */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ color: "#94a3b8" }}>Rules:</span>
-          <span
-            title={`updatedAt: ${rulesState?.updatedAt || "unknown"}`}
-            style={{
-              padding: "2px 7px", borderRadius: 10, fontWeight: 600,
-              background: rulesState?.source === "remote" ? "rgba(16,185,129,0.15)" : "rgba(6,182,212,0.15)",
-              color: rulesState?.source === "remote" ? "#6ee7b7" : "#06b6d4",
-              border: `1px solid ${rulesState?.source === "remote" ? "rgba(16,185,129,0.3)" : "rgba(6,182,212,0.3)"}`
-            }}
-          >
-            v{rulesState?.rulesVersion || "1.0.0"} ({rulesState?.source || "bundled"})
-          </span>
-          <span style={{ color: "#64748b" }}>
-            {rulesState?.ruleCount ?? 0} rules · updated {formatRulesUpdatedAt(rulesState?.updatedAt)}
-          </span>
-          {rulesState?.lastError && (
-            <span style={{ color: "#fcd34d" }} title="Previous valid rules kept">
-              ⚠ {rulesState.lastError}
-            </span>
-          )}
-          <button
-            onClick={handleRefreshRules}
-            disabled={isRefreshingRules}
-            style={{
-              background: "transparent", border: "none", color: "#64748b",
-              textDecoration: "underline", cursor: "pointer", fontSize: 11, padding: 0
-            }}
-          >
-            {isRefreshingRules ? "Checking…" : "Refresh rules"}
-          </button>
-        </div>
+      {/* Step 1-3 orientation, first thing under the header */}
+      <StepStrip />
 
-        {/* App Check Diagnostics Pill (No tokens exposed) */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <span style={{ color: "#94a3b8" }}>App Check:</span>
-          <span style={{
-            padding: "2px 7px", borderRadius: 10, fontWeight: 600,
-            background: appCheckDiag.status === "ready" ? "rgba(16,185,129,0.15)" : "rgba(244,63,94,0.15)",
-            color: appCheckDiag.status === "ready" ? "#6ee7b7" : "#fda4af",
-            border: `1px solid ${appCheckDiag.status === "ready" ? "rgba(16,185,129,0.3)" : "rgba(244,63,94,0.3)"}`
-          }}>
-            {appCheckDiag.status === "ready" ? `Ready (${appCheckDiag.mode})` : `Error: ${appCheckDiag.errorCode || "Init"}`}
+      {/* Step 1 — paste */}
+      <section style={cardStyle}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+          <span style={{ display: "flex", alignItems: "center", fontSize: 13, fontWeight: 700, color: "#e2e8f0" }}>
+            <span style={stepLabelStyle}>1</span>
+            Paste the message
           </span>
-          <span style={{ color: appCheckDiag.acquired ? "#6ee7b7" : "#fcd34d" }} title={appCheckDiag.message}>
-            Token: {appCheckDiag.acquired ? "Yes" : "No"}
-          </span>
-          {appCheckDiag.errorCode && (
-            <span style={{ color: "#fda4af" }}>err: {appCheckDiag.errorCode}</span>
-          )}
-          <span style={{ color: "#64748b" }}>
-            Cloud model: {appCheckDiag.cloudModel || "—"}
-          </span>
-        </div>
-      </section>
-
-      {/* Gemini Nano Status & Hardware Bar */}
-      <section style={{
-        background: "rgba(15,23,42,0.6)", border: "1px solid #1e293b",
-        borderRadius: 8, padding: "10px 14px", marginBottom: 14,
-        display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10
-      }}>
-        <div>
-          <span style={{ fontSize: 12, color: "#64748b" }}>Gemini Nano:</span>{" "}
-          <span style={{ fontWeight: 700, color: nanoColor, fontSize: 12 }}>
-            {readiness ? readiness.status.toUpperCase() : "CHECKING…"}
-          </span>
-          {detectedLang && (
-            <span style={{
-              marginLeft: 10, fontSize: 11, padding: "2px 6px", borderRadius: 4,
-              background: detectedLang.language === "unsupported" ? "rgba(244,63,94,0.15)" : "rgba(16,185,129,0.15)",
-              color: detectedLang.language === "unsupported" ? "#fda4af" : "#6ee7b7",
-              border: `1px solid ${detectedLang.language === "unsupported" ? "rgba(244,63,94,0.3)" : "rgba(16,185,129,0.3)"}`
-            }}>
-              Language: {detectedLang.label}
-            </span>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          {readiness?.status === "downloadable" && (
-            <button
-              onClick={handleTriggerDownload}
-              disabled={isDownloading}
-              style={{ fontSize: 11, padding: "3px 8px", borderRadius: 5,
-                background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)",
-                color: "#fcd34d", cursor: "pointer" }}
-            >
-              {isDownloading ? "Downloading…" : "Download Weights"}
-            </button>
-          )}
-          <button
-            onClick={refreshReadiness}
-            disabled={isCheckingReadiness}
-            style={{ fontSize: 11, padding: "3px 8px", borderRadius: 5,
-              background: "transparent", border: "1px solid #334155",
-              color: "#64748b", cursor: "pointer" }}
-          >
-            {isCheckingReadiness ? "…" : "Re-check"}
-          </button>
-        </div>
-      </section>
-
-      {/* Privacy Mode & Routing Controls */}
-      <section style={{
-        background: "rgba(15,23,42,0.4)", border: "1px solid #1e293b",
-        borderRadius: 8, padding: "12px 14px", marginBottom: 14
-      }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
-          <div>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
-              Privacy Mode:
-            </span>
-            <div style={{ display: "inline-flex", gap: 6, marginLeft: 10 }}>
-              {(["local-only", "balanced", "cloud-assisted"] as PrivacyMode[]).map((mode) => {
-                const labels: Record<PrivacyMode, string> = {
-                  "local-only": "🔒 Local-Only",
-                  "balanced": "⚖️ Balanced",
-                  "cloud-assisted": "☁️ Cloud-Assisted"
-                };
-                const active = privacyMode === mode;
-                return (
-                  <button
-                    key={mode}
-                    onClick={() => {
-                      setPrivacyMode(mode);
-                      if (mode === "local-only" && inferenceToggle === "FORCE_CLOUD") {
-                        setInferenceToggle("AUTO");
-                      }
-                    }}
-                    style={{
-                      fontSize: 11, fontWeight: active ? 700 : 400,
-                      padding: "3px 10px", borderRadius: 14,
-                      background: active ? "rgba(6,182,212,0.2)" : "transparent",
-                      border: active ? "1px solid #06b6d4" : "1px solid #334155",
-                      color: active ? "#06b6d4" : "#94a3b8", cursor: "pointer"
-                    }}
-                  >
-                    {labels[mode]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
-              Routing:
-            </span>
-            <div style={{ display: "inline-flex", gap: 4, marginLeft: 8 }}>
-              {(["AUTO", "FORCE_LOCAL", "FORCE_CLOUD"] as const).map((toggle) => {
-                const disabled = privacyMode === "local-only" && toggle === "FORCE_CLOUD";
-                const active = inferenceToggle === toggle;
-                return (
-                  <button
-                    key={toggle}
-                    disabled={disabled}
-                    onClick={() => setInferenceToggle(toggle)}
-                    style={{
-                      fontSize: 10, fontWeight: active ? 700 : 400,
-                      padding: "3px 8px", borderRadius: 4,
-                      background: active ? "#334155" : "transparent",
-                      border: "1px solid #334155",
-                      color: disabled ? "#475569" : active ? "#e2e8f0" : "#64748b",
-                      cursor: disabled ? "not-allowed" : "pointer"
-                    }}
-                  >
-                    {toggle === "AUTO" ? "Auto" : toggle === "FORCE_LOCAL" ? "Force Local" : "Force Cloud"}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Cloud Status / Quota */}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", borderTop: "1px solid #1e293b", paddingTop: 8 }}>
-          <span>
-            {rulesState?.cloudEnabled === false ? (
-              <strong style={{ color: "#fcd34d" }}>⚠️ Cloud inference is disabled by Remote Config kill-switch.</strong>
-            ) : privacyMode === "local-only" ? (
-              "No data leaves device. Local-only policy strictly enforced."
-            ) : (
-              "Balanced mode: PII redacted before cloud transmission."
-            )}
-          </span>
-          <span>
-            Cloud quota: <strong>{sessionUsage.used}</strong> / {sessionUsage.limit} used ({sessionUsage.remaining} left)
-          </span>
-        </div>
-      </section>
-
-      {/* Input Section & Synthetic Dropdown */}
-      <section style={{ marginBottom: 14 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-          <label style={{ fontSize: 13, color: "#94a3b8", fontWeight: 600 }}>
-            Message to scan:
-          </label>
           <span style={{ fontSize: 11, color: inputText.length > 2000 ? "#fda4af" : "#64748b" }}>
-            {inputText.length} characters {inputText.length > 2000 && "(will be truncated for cloud)"}
+            {inputText.length} characters{inputText.length > 2000 ? " (truncated for a cloud check)" : ""}
           </span>
         </div>
 
@@ -538,7 +426,7 @@ export default function App() {
             }}
           >
             <option value="" disabled>
-              Select from 12 synthetic test messages (Scams, Hinglish, Legit, Injection)…
+              Or pick one of 12 synthetic test messages (scams, Hinglish, legit, injection)…
             </option>
             <optgroup label="🚨 Synthetic Financial Scams">
               {SYNTHETIC_SAMPLES.filter((s) => s.category === "Scam").map((s) => (
@@ -567,7 +455,7 @@ export default function App() {
         <textarea
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
-          placeholder="Paste or type a message, or choose from the synthetic samples above…"
+          placeholder="Paste or type the message you were sent…"
           rows={4}
           style={{
             width: "100%", boxSizing: "border-box",
@@ -580,32 +468,118 @@ export default function App() {
 
         {instantRules && (
           <div style={{
-            marginTop: 6, padding: "6px 10px", borderRadius: 6, fontSize: 11,
+            marginTop: 8, padding: "6px 10px", borderRadius: 6, fontSize: 11,
             background: instantRules.matchedSignals.length > 0 ? "rgba(245,158,11,0.08)" : "rgba(16,185,129,0.08)",
             border: `1px solid ${instantRules.matchedSignals.length > 0 ? "rgba(245,158,11,0.25)" : "rgba(16,185,129,0.25)"}`,
             color: instantRules.matchedSignals.length > 0 ? "#fcd34d" : "#6ee7b7",
-            display: "flex", justifyContent: "space-between"
+            display: "flex", justifyContent: "space-between", gap: 8
           }}>
-            <span>⚡ Instant Rules: {instantRules.summary}</span>
+            <span>⚡ Live rules: {instantRules.summary}</span>
             {instantRules.criticalCount > 0 && <span>🚨 Critical: {instantRules.criticalCount}</span>}
           </div>
         )}
       </section>
 
-      {/* Main Scan Action Button */}
-      <section style={{ marginBottom: 18 }}>
+      {/* Step 2 — what leaves the device */}
+      <section style={cardStyle}>
+        <span style={{ display: "flex", alignItems: "center", fontSize: 13, fontWeight: 700, color: "#e2e8f0", marginBottom: 10 }}>
+          <span style={stepLabelStyle}>2</span>
+          Choose what leaves your device
+        </span>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {(["local-only", "balanced", "cloud-assisted"] as PrivacyMode[]).map((mode) => {
+            const labels: Record<PrivacyMode, string> = {
+              "local-only": "🔒 Local-Only",
+              "balanced": "⚖️ Balanced",
+              "cloud-assisted": "☁️ Cloud-Assisted"
+            };
+            const active = privacyMode === mode;
+            return (
+              <button
+                key={mode}
+                onClick={() => {
+                  setPrivacyMode(mode);
+                  if (mode === "local-only" && inferenceToggle === "FORCE_CLOUD") {
+                    setInferenceToggle("AUTO");
+                  }
+                }}
+                style={{
+                  fontSize: 12, fontWeight: active ? 700 : 500,
+                  padding: "6px 12px", borderRadius: 16,
+                  background: active ? "rgba(6,182,212,0.2)" : "transparent",
+                  border: active ? "1px solid #06b6d4" : "1px solid #334155",
+                  color: active ? "#67e8f9" : "#94a3b8", cursor: "pointer"
+                }}
+              >
+                {labels[mode]}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.5, marginBottom: 10 }}>
+          {privacyMode === "local-only" && "Nothing leaves this device. Every check runs on your machine."}
+          {privacyMode === "balanced" &&
+            "On-device first. If on-device can't decide a cloud check is offered, with your consent and after pattern-based PII redaction. Names and addresses are not redacted."}
+          {privacyMode === "cloud-assisted" &&
+            "Skips the on-device model and offers a cloud check, with your consent and after pattern-based PII redaction. Names and addresses are not redacted."}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "inline-flex", gap: 4 }}>
+            {(["AUTO", "FORCE_LOCAL", "FORCE_CLOUD"] as const).map((toggle) => {
+              const disabled = privacyMode === "local-only" && toggle === "FORCE_CLOUD";
+              const active = inferenceToggle === toggle;
+              return (
+                <button
+                  key={toggle}
+                  disabled={disabled}
+                  onClick={() => setInferenceToggle(toggle)}
+                  style={{
+                    fontSize: 10, fontWeight: active ? 700 : 400,
+                    padding: "3px 8px", borderRadius: 4,
+                    background: active ? "#334155" : "transparent",
+                    border: "1px solid #334155",
+                    color: disabled ? "#475569" : active ? "#e2e8f0" : "#64748b",
+                    cursor: disabled ? "not-allowed" : "pointer"
+                  }}
+                >
+                  {toggle === "AUTO" ? "Auto" : toggle === "FORCE_LOCAL" ? "Force local" : "Force cloud"}
+                </button>
+              );
+            })}
+          </div>
+          <span style={{ fontSize: 11, color: "#475569" }}>{STAGE_LABEL[currentStage]}</span>
+        </div>
+
+        {rulesState?.cloudEnabled === false && (
+          <div style={{
+            marginTop: 10, padding: "7px 10px", borderRadius: 6, fontSize: 11,
+            background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.25)", color: "#fcd34d"
+          }}>
+            Cloud checks are paused right now, so every message is checked on-device.
+          </div>
+        )}
+      </section>
+
+      {/* Step 3 — run it */}
+      <section style={{ marginBottom: 16 }}>
         <button
           onClick={handleAnalyze}
           disabled={isAnalyzing}
           style={{
-            width: "100%", padding: "12px 0", borderRadius: 8, fontWeight: 700, fontSize: 14,
+            width: "100%", padding: "13px 0", borderRadius: 8, fontWeight: 700, fontSize: 14,
             background: isAnalyzing ? "rgba(6,182,212,0.4)" : "#0284c7",
             border: "none", color: "#fff", cursor: isAnalyzing ? "not-allowed" : "pointer",
-            transition: "all 0.15s ease"
+            transition: "background 0.15s ease"
           }}
         >
-          {isAnalyzing ? "Analyzing Message via Hybrid Pipeline…" : "🔍 Scan Message with TrustLens"}
+          {isAnalyzing ? "Checking the message…" : "🔍 Check this message"}
         </button>
+        <div style={{ textAlign: "center", fontSize: 11, color: "#475569", marginTop: 6 }}>
+          Step 3 · you'll get a verdict, the lines that caused it, and what to do next.
+        </div>
       </section>
 
       {/* Explicit Cloud Consent Modal */}
@@ -620,12 +594,12 @@ export default function App() {
             maxWidth: 580, width: "100%", padding: 18, boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5)"
           }}>
             <h3 style={{ fontSize: 15, fontWeight: 700, color: "#e2e8f0", marginTop: 0, marginBottom: 8 }}>
-              ☁️ Cloud Inference Consent Required
+              ☁️ Send this text to a cloud model?
             </h3>
             <p style={{ fontSize: 12, color: "#94a3b8", lineHeight: 1.5, margin: "0 0 10px" }}>
-              On-device analysis requires cloud assistance. Pattern-based PII redaction (phones, UPI, Aadhaar, PAN)
-              has been applied, but <strong>it does NOT guarantee removal of names or physical addresses</strong>.
-              Below is the exact text that would be transmitted:
+              Pattern-based PII redaction (phones, UPI, Aadhaar, PAN) has been applied, but{" "}
+              <strong>it does NOT guarantee removal of names or physical addresses</strong>. Below is the exact
+              text that would be transmitted:
             </p>
 
             <div style={{
@@ -644,7 +618,7 @@ export default function App() {
                   border: "1px solid #334155", color: "#94a3b8", fontSize: 12, cursor: "pointer"
                 }}
               >
-                Cancel (Keep Local)
+                Keep it on my device
               </button>
               <button
                 onClick={() => consentModal.resolve?.(true)}
@@ -653,31 +627,41 @@ export default function App() {
                   border: "none", color: "#fff", fontWeight: 600, fontSize: 12, cursor: "pointer"
                 }}
               >
-                Consent & Send
+                Send it
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Error Banner */}
+      {/* Friendly error banner (no codes) */}
       {errorMsg && (
         <div style={{
-          background: "rgba(244,63,94,0.12)", border: "1px solid rgba(244,63,94,0.4)",
-          color: "#fda4af", padding: "10px 14px", borderRadius: 8,
+          background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)",
+          color: "#fcd34d", padding: "10px 14px", borderRadius: 8,
           fontSize: 12, marginBottom: 16
         }}>
-          ⚠️ {errorMsg}
+          {errorMsg}
         </div>
       )}
 
-      {/* Result Display */}
+      {/* Result */}
       {result && (
         <section style={{
           background: "rgba(15,23,42,0.6)", border: "1px solid #1e293b",
-          borderRadius: 10, padding: 16, marginBottom: 18
+          borderRadius: 10, padding: 16, marginBottom: 16
         }}>
-          {/* Outcome Header */}
+          {cloudBlockedNotice && (
+            <div style={{
+              background: "rgba(6,182,212,0.08)", border: "1px solid rgba(6,182,212,0.25)",
+              color: "#a5f3fc", padding: "9px 12px", borderRadius: 8,
+              fontSize: 12, lineHeight: 1.5, marginBottom: 14
+            }}>
+              {CLOUD_UNAVAILABLE_NOTICE}
+            </div>
+          )}
+
+          {/* Verdict */}
           <div style={{
             background: OUTCOME_STYLES[result.outcome].bg,
             border: `1px solid ${OUTCOME_STYLES[result.outcome].border}`,
@@ -689,12 +673,10 @@ export default function App() {
                 {result.outcomeLabel}
               </div>
               <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-                Inference Source: <strong>{result.inferenceSource}</strong> &nbsp;·&nbsp; {result.durationMs}ms
-                &nbsp;·&nbsp; Rules: v{result.rulesVersion} ({result.rulesSource})
-                &nbsp;·&nbsp; Lang: {result.languageLabel}
-                {result.cloudModel && ` · Cloud: ${result.cloudModel}`}
-                {result.piiRedacted && " · PII Redacted"}
-                {result.truncated && " · Truncated (2000 chars)"}
+                Checked by: <strong>{sourceLabel(result)}</strong>
+                &nbsp;·&nbsp; {result.languageLabel}
+                &nbsp;·&nbsp; {result.durationMs}ms
+                {result.piiRedacted && " · PII redacted"}
               </div>
             </div>
 
@@ -704,7 +686,7 @@ export default function App() {
                 border: "1px solid rgba(245,158,11,0.3)",
                 color: "#fcd34d", borderRadius: 6, padding: "3px 8px"
               }}>
-                🔍 PII: {result.piiDetected.join(", ")}
+                🔍 PII found: {result.piiDetected.join(", ")}
               </div>
             )}
           </div>
@@ -712,7 +694,7 @@ export default function App() {
           {result.aiSummary && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 4 }}>
-                Analysis Summary:
+                Why
               </div>
               <div style={{
                 background: "rgba(6,182,212,0.06)", borderLeft: "3px solid #06b6d4",
@@ -726,7 +708,7 @@ export default function App() {
           {result.signals.length > 0 ? (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
-                Detected Red Flags ({result.signals.length}):
+                What stood out ({result.signals.length})
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {result.signals.map((sig) => (
@@ -756,7 +738,7 @@ export default function App() {
                       {sig.description}
                     </div>
                     <div style={{ fontSize: 11, color: "#06b6d4" }}>
-                      Matched Evidence: {sig.evidence.map((e) => `"${e}"`).join(", ")}
+                      In the message: {sig.evidence.map((e) => `"${e}"`).join(", ")}
                     </div>
                   </div>
                 ))}
@@ -768,14 +750,14 @@ export default function App() {
               color: "#6ee7b7", padding: "8px 12px", borderRadius: 6,
               fontSize: 12, marginBottom: 14
             }}>
-              ✅ No deterministic fraud patterns detected.
+              ✅ No deterministic fraud patterns in this message.
             </div>
           )}
 
           {result.recommendations.length > 0 && (
-            <div style={{ marginBottom: 14 }}>
+            <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
-                Recommended Safety Actions:
+                What to do
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 {result.recommendations.map((rec, i) => (
@@ -787,39 +769,171 @@ export default function App() {
               </div>
             </div>
           )}
-
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
-              Dynamic Routing Trace:
-            </div>
-            <div style={{
-              fontFamily: "monospace", fontSize: 11,
-              background: "#080c16", padding: "10px 12px",
-              borderRadius: 6, border: "1px solid #1e293b"
-            }}>
-              {result.trace.map((item, idx) => (
-                <div key={idx} style={{ display: "flex", gap: 6, marginBottom: 3 }}>
-                  <span style={{ color: statusColor(item.status), flexShrink: 0 }}>
-                    {statusIcon(item.status)}
-                  </span>
-                  <span style={{ fontWeight: 700, color: "#cbd5e1", minWidth: 160, flexShrink: 0 }}>
-                    {item.step}:
-                  </span>
-                  <span style={{ color: "#64748b" }}>{item.detail}</span>
-                </div>
-              ))}
-            </div>
-          </div>
         </section>
       )}
+
+      {/* Advanced / Judge tools — all technical status lives here */}
+      <details
+        style={{
+          background: "rgba(15,23,42,0.4)",
+          border: "1px solid #1e293b",
+          borderRadius: 10,
+          padding: "10px 14px",
+          marginBottom: 16
+        }}
+      >
+        <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 700, color: "#94a3b8" }}>
+          Advanced / Judge tools
+          <span style={{ fontWeight: 400, color: "#475569" }}>
+            {" "}
+            — rules feed, on-device model, App Check and the routing trace
+          </span>
+        </summary>
+
+        <div style={{ marginTop: 12, borderTop: "1px solid #1e293b", paddingTop: 12 }}>
+          {/* Rules feed */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, marginBottom: 10 }}>
+            <span style={{ color: "#94a3b8" }}>Rules:</span>
+            <span
+              title={`updatedAt: ${rulesState?.updatedAt || "unknown"}`}
+              style={{
+                padding: "2px 7px", borderRadius: 10, fontWeight: 600,
+                background: rulesState?.source === "remote" ? "rgba(16,185,129,0.15)" : "rgba(6,182,212,0.15)",
+                color: rulesState?.source === "remote" ? "#6ee7b7" : "#06b6d4",
+                border: `1px solid ${rulesState?.source === "remote" ? "rgba(16,185,129,0.3)" : "rgba(6,182,212,0.3)"}`
+              }}
+            >
+              v{rulesState?.rulesVersion || "1.0.0"} ({rulesState?.source || "bundled"})
+            </span>
+            <span style={{ color: "#64748b" }}>
+              {rulesState?.ruleCount ?? 0} rules · updated {formatRulesUpdatedAt(rulesState?.updatedAt)}
+            </span>
+            {rulesState?.lastError && (
+              <span style={{ color: "#fcd34d" }} title="Previous valid rules kept">
+                ⚠ {rulesState.lastError}
+              </span>
+            )}
+            <button
+              onClick={handleRefreshRules}
+              disabled={isRefreshingRules}
+              style={{
+                background: "transparent", border: "none", color: "#64748b",
+                textDecoration: "underline", cursor: "pointer", fontSize: 11, padding: 0
+              }}
+            >
+              {isRefreshingRules ? "Checking…" : "Refresh rules"}
+            </button>
+          </div>
+
+          {/* On-device model */}
+          <div style={{
+            display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
+            paddingTop: 10, borderTop: "1px solid #1e293b", fontSize: 11
+          }}>
+            <div>
+              <span style={{ color: "#94a3b8" }}>Gemini Nano:</span>{" "}
+              <span style={{ fontWeight: 700, color: nanoColor }}>
+                {readiness ? readiness.status.toUpperCase() : "CHECKING…"}
+              </span>
+              {detectedLang && (
+                <span style={{
+                  marginLeft: 10, fontSize: 11, padding: "2px 6px", borderRadius: 4,
+                  background: detectedLang.language === "unsupported" ? "rgba(244,63,94,0.15)" : "rgba(16,185,129,0.15)",
+                  color: detectedLang.language === "unsupported" ? "#fda4af" : "#6ee7b7",
+                  border: `1px solid ${detectedLang.language === "unsupported" ? "rgba(244,63,94,0.3)" : "rgba(16,185,129,0.3)"}`
+                }}>
+                  Language: {detectedLang.label}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              {readiness?.status === "downloadable" && (
+                <button
+                  onClick={handleTriggerDownload}
+                  disabled={isDownloading}
+                  style={{ fontSize: 11, padding: "3px 8px", borderRadius: 5,
+                    background: "rgba(245,158,11,0.2)", border: "1px solid rgba(245,158,11,0.4)",
+                    color: "#fcd34d", cursor: "pointer" }}
+                >
+                  {isDownloading ? "Downloading…" : "Download weights"}
+                </button>
+              )}
+              <button
+                onClick={refreshReadiness}
+                disabled={isCheckingReadiness}
+                style={{ fontSize: 11, padding: "3px 8px", borderRadius: 5,
+                  background: "transparent", border: "1px solid #334155",
+                  color: "#64748b", cursor: "pointer" }}
+              >
+                {isCheckingReadiness ? "…" : "Re-check"}
+              </button>
+            </div>
+          </div>
+
+          {/* App Check diagnostics */}
+          <div style={{
+            display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
+            fontSize: 11, paddingTop: 10, marginTop: 10, borderTop: "1px solid #1e293b"
+          }}>
+            <span style={{ color: "#94a3b8" }}>App Check:</span>
+            <span style={{
+              padding: "2px 7px", borderRadius: 10, fontWeight: 600,
+              background: appCheckDiag.status === "ready" ? "rgba(16,185,129,0.15)" : "rgba(244,63,94,0.15)",
+              color: appCheckDiag.status === "ready" ? "#6ee7b7" : "#fda4af",
+              border: `1px solid ${appCheckDiag.status === "ready" ? "rgba(16,185,129,0.3)" : "rgba(244,63,94,0.3)"}`
+            }}>
+              {appCheckDiag.status === "ready" ? `Ready (${appCheckDiag.mode})` : `Error: ${appCheckDiag.errorCode || "Init"}`}
+            </span>
+            <span style={{ color: appCheckDiag.acquired ? "#6ee7b7" : "#fcd34d" }} title={appCheckDiag.message}>
+              Token: {appCheckDiag.acquired ? "Yes" : "No"}
+            </span>
+            {appCheckDiag.errorCode && <span style={{ color: "#fda4af" }}>err: {appCheckDiag.errorCode}</span>}
+            <span style={{ color: "#64748b" }}>Cloud model: {appCheckDiag.cloudModel || "—"}</span>
+          </div>
+
+          {/* Quota */}
+          <div style={{
+            fontSize: 11, color: "#64748b", paddingTop: 10, marginTop: 10, borderTop: "1px solid #1e293b"
+          }}>
+            Cloud quota this session: <strong>{sessionUsage.used}</strong> / {sessionUsage.limit} used
+            ({sessionUsage.remaining} left)
+          </div>
+
+          {/* Routing trace */}
+          {result && (
+            <div style={{ marginTop: 12, borderTop: "1px solid #1e293b", paddingTop: 10 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 6 }}>
+                Routing trace
+              </div>
+              <div style={{
+                fontFamily: "monospace", fontSize: 11,
+                background: "#080c16", padding: "10px 12px",
+                borderRadius: 6, border: "1px solid #1e293b"
+              }}>
+                {result.trace.map((item, idx) => (
+                  <div key={idx} style={{ display: "flex", gap: 6, marginBottom: 3 }}>
+                    <span style={{ color: statusColor(item.status), flexShrink: 0 }}>
+                      {statusIcon(item.status)}
+                    </span>
+                    <span style={{ fontWeight: 700, color: "#cbd5e1", minWidth: 150, flexShrink: 0 }}>
+                      {item.step}:
+                    </span>
+                    <span style={{ color: "#64748b" }}>{item.detail}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </details>
 
       {/* Footer */}
       <footer style={{
         textAlign: "center", fontSize: 11, color: "#475569",
         borderTop: "1px solid #1e293b", paddingTop: 10
       }}>
-        🔒 Privacy Notice: Local-only scans execute strictly on-device via Gemini Nano.
-        Pattern-based PII redaction masks sensitive numbers prior to any cloud transmission.
+        🔒 Local-only checks run entirely on your device. Pattern-based PII redaction masks sensitive numbers
+        before any consented cloud transmission.
       </footer>
     </div>
   );

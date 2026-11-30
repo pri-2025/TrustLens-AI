@@ -2,7 +2,9 @@
 
 **Paste a suspicious payment message; get a categorical verdict, the evidence behind it, and exactly what left your device.**
 
-[Watch the 3-minute demo](TODO_YOUTUBE_LINK) · [Try the hosted web app](TODO_HOSTING_LINK) · [Evaluation numbers](#evaluation)
+[Watch the 3-minute demo](TODO_YOUTUBE_LINK) · [Try the hosted web app](https://trustlens-ai-2325f.web.app) · [Mirror](https://trustlens-ai-2325f.firebaseapp.com) · [Evaluation numbers](#evaluation)
+
+**Hosted at** <https://trustlens-ai-2325f.web.app> and <https://trustlens-ai-2325f.firebaseapp.com> (same Firebase Hosting deployment, two domains).
 
 > ⚠️ **TrustLens AI is an advisory tool, not a safety guarantee.** It reports indicators, not certainty.
 > It cannot prove a message is safe. Never share an OTP, PIN, CVV or password with anyone, and verify
@@ -323,8 +325,9 @@ npm run build:extension  # -> dist-extension/ (App Check: debug, MV3)
 
 1. `npm run dev`, open DevTools console, copy the `Firebase App Check debug token: …` value.
 2. Firebase console → **App Check → Apps → (your web app) → Manage debug tokens → Add debug token**.
-3. Put the same UUID in `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, restart, reload. The diagnostic bar should read
-   `Ready (debug)` and `Token: Yes`. Until then, cloud calls are blocked and the bar says so — by design.
+3. Put the same UUID in `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, restart, reload. Open the **Advanced / Judge
+   tools** drawer below the result: App Check should read `Ready (debug)` with `Token: Yes`. Until then cloud
+   calls are blocked, the main view says only that a cloud check is unavailable — by design.
 
 **Deploy the web build:**
 
@@ -337,6 +340,9 @@ npx firebase-tools deploy --only hosting
 
 Add the Hosting domain to the reCAPTCHA Enterprise key's allowed domains first (and `localhost` for local
 reCAPTCHA testing). Details: [`docs/PHASE3_REPORT.md`](docs/PHASE3_REPORT.md).
+
+The current deployment is live at <https://trustlens-ai-2325f.web.app> and
+<https://trustlens-ai-2325f.firebaseapp.com>; `.firebaserc` pins the deploy target to `trustlens-ai-2325f`.
 
 ---
 
