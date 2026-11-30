@@ -235,3 +235,20 @@ precision 0.933 · recall 0.583 · false-negative rate 0.417 · false-positive r
 | `#/eval` full run in-browser (metrics/export) | **UNVERIFIED** | page render only; the run button was not executed to completion |
 | Remote Config published template applied in a browser | **UNVERIFIED** | needs console publish |
 | Remote Config inside unpacked extension | **UNVERIFIED** | needs Chrome |
+
+---
+
+## 10. Documentation and submission pass (30 Nov 2026)
+
+| Item | Status | Evidence |
+|---|---|---|
+| `README.md` rewritten from the code (pitch, outcomes, Mermaid pipeline, AI Logic explanation, modes, Firebase products, safety claims, evaluation, setup, extension, test-every-path, limitations, structure) | **VERIFIED** | every relative link resolves except the two requested TODO placeholders |
+| Firebase AI Logic citations in README | **VERIFIED** | `src/firebase.ts:272` (ONLY_ON_DEVICE), `:284` (ONLY_IN_CLOUD), `src/pipeline.ts:222/368/379` (`generateContent`) |
+| Evaluation table matches `eval/RESULTS.md` | **VERIFIED** | 0.933 / 0.583 / 0.417 / 0.045 / 0.761; Nano+cloud cells left as TODO |
+| `DEMO.md` 3-minute script + checklist + voice-over | **VERIFIED (text)** | timings total 180 s |
+| `docs/SUBMISSION_CHECKLIST.md` + Devpost description draft | **VERIFIED (text)** | requirements mapped to file:line evidence |
+| `npm run zip:extension` produces a valid archive | **VERIFIED** | extracted with PowerShell; manifest parses (v0.1.0, sidePanel+contextMenus, CSP present) |
+| Screenshot placeholders resolve | **VERIFIED** | 4 PNGs at `docs/screenshots/` |
+| README setup commands in a fresh clone | **VERIFIED** | see final report |
+| Real screenshots, YouTube link, Hosting URL, eval Nano/cloud rows, GitHub About text | **UNVERIFIED / manual** | listed in the checklist |
+| License detection on GitHub's About panel | **UNVERIFIED** | needs a page reload; text is canonical Apache-2.0 |

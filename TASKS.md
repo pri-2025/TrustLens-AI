@@ -82,8 +82,14 @@
 
 ## Phase 5: Production Build, Extension & Deployment [/]
 - [x] Production build split into web and extension targets.
+- [x] README.md rewritten from the code (pitch, outcomes, Mermaid pipeline, AI Logic explanation with file:line citations, privacy modes, Firebase products, safety claims, evaluation, setup, extension, test-every-path, limitations, structure).
+- [x] `DEMO.md`: 3-minute script with timings, recording checklist and voice-over.
+- [x] `docs/SUBMISSION_CHECKLIST.md`: requirement-by-requirement evidence, Devpost description draft, tagline, "Built with" list, GitHub About text and topics.
+- [x] `npm run zip:extension` (dependency-free ZIP of `dist-extension/`, gitignored) for a GitHub Release asset.
+- [x] Screenshot placeholders at `docs/screenshots/` so README image links resolve.
+- [ ] Replace `TODO_YOUTUBE_LINK` / `TODO_HOSTING_LINK` in README (manual).
+- [ ] Capture real screenshots over the four placeholders (manual).
+- [ ] Fill the Nano and cloud rows of the README evaluation table from `#/eval` (manual).
 - [ ] Chrome MV3 Extension verified by loading `dist-extension/` unpacked (manual: Chrome needed).
 - [ ] Deploy web version to Firebase Hosting (`firebase deploy --only hosting`).
-- [ ] README.md rewrite (still describes the Phase 1 project: 2 privacy modes, 3-model cascade, 15s timeouts).
-- [ ] Demo script + ≤3 minute public YouTube video.
-- [ ] Submission checklist: LICENSE visible in About, App Check enforcement, Firebase AI Logic called at runtime, hosting URL, text description, video link.
+- [ ] Record and publish the ≤ 3 minute YouTube video; after that, final Devpost submission.

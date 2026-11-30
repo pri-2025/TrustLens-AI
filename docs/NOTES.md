@@ -274,3 +274,32 @@ Secrets stay in `.env.local` only.
 - `#/eval` in the web app runs three configs (rules / rules+Nano / rules+Nano+cloud) with one up-front
   consent, the real cap, App Check and `cloud_enabled`; exports JSON and Markdown. Nano and cloud numbers
   are machine-specific and are never pre-filled.
+
+---
+
+## 7. Step 4 addendum — documentation and submission
+
+### 7.1 What the docs claim, and where each claim comes from
+- `README.md` is written from the code, not from intent: inference modes and model constants from
+  `src/firebase.ts` (lines 40-44, 272-284), call sites from `src/pipeline.ts` (222, 368, 379), PII patterns
+  from `src/pii.ts`, App Check modes from `src/firebase.ts` (133, 165, 196), Remote Config from
+  `src/remoteConfig.ts` (312-334), hosting headers from `firebase.json`.
+- The evaluation section is copied from `eval/RESULTS.md` (rules-only). Nano and cloud rows are left as
+  `TODO_FILL_FROM_EVAL_PAGE` on purpose — no estimates.
+- The "no rule fires" behaviour is documented as the limitation it is: without Nano or cloud, an
+  English/Hinglish message with zero signals reads **Low Indicators**; unsupported scripts read **Can't Tell**.
+
+### 7.2 Assets added
+- `DEMO.md` — 3-minute script (problem 20 s / local 40 s / airplane 30 s / cloud 30 s / Remote Config 30 s
+  / eval 30 s) with a recording checklist, Nano-unavailable fallback wording and a voice-over script.
+- `docs/SUBMISSION_CHECKLIST.md` — requirement-by-requirement evidence, Devpost description draft, tagline,
+  "Built with" list, and the exact GitHub About description + topics.
+- `scripts/zip-extension.mjs` (`npm run zip:extension`) — dependency-free STORED-method ZIP of
+  `dist-extension/` for a GitHub Release attachment. Verified by extracting it with PowerShell and reading
+  the manifest back.
+- `docs/screenshots/*.png` — four generated placeholders (1200x675) so README image links resolve; they are
+  deliberately flat colour until real captures replace them.
+
+### 7.3 Link hygiene
+A script checked every relative link in `README.md`, `DEMO.md` and `docs/SUBMISSION_CHECKLIST.md`: all
+resolve except the two intentional `TODO_YOUTUBE_LINK` / `TODO_HOSTING_LINK` placeholders.

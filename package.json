@@ -11,7 +11,8 @@
     "build:extension": "tsc --noEmit && vite build --mode extension",
     "preview": "vite preview --outDir dist-web",
     "test": "node tests/run-tests.mjs",
-    "eval": "tsx eval/run-eval.mjs"
+    "eval": "tsx eval/run-eval.mjs",
+    "zip:extension": "node scripts/zip-extension.mjs"
   },
   "dependencies": {
     "firebase": "^12.5.0",
