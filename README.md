@@ -54,21 +54,23 @@ There is **no numeric score**, by design. Each result also shows:
 
 Captured from the running app (Chrome, 1440×900), committed under `docs/screenshots/`.
 
-| Home — hero, message box and privacy modes | Result — verdict, evidence quotes and next steps |
+| Home — hero, message box and privacy modes | Local-only result — verdict, evidence quotes, next steps |
 |---|---|
-| ![Home](docs/screenshots/01-home.png) | ![High-risk result](docs/screenshots/02-result.png) |
+| ![Home](docs/screenshots/01-home.png) | ![High-risk local-only result](docs/screenshots/02-result.png) |
 
-| Judge tools — rules feed, model, App Check, overrides, trace | `#/eval` — rules-only run on the 46-message set |
+| Cloud consent modal — the redacted text before it leaves the device | Judge tools — rules feed, model, App Check, overrides, trace |
 |---|---|
-| ![Judge tools](docs/screenshots/03-judge-tools.png) | ![Evaluation page](docs/screenshots/04-eval.png) |
+| ![Consent modal](docs/screenshots/03-consent.png) | ![Judge tools](docs/screenshots/04-judge-tools.png) |
 
-The result capture is a real local-only run on a synthetic scam message (both critical rules matched). The judge
-tools capture shows this machine's actual state: Nano unsupported in that Chrome profile and App Check running on
-the debug provider, which is why the sidebar reads "Needs attention" there.
+![`#/eval` — rules-only run over the 46-message development set](docs/screenshots/05-eval.png)
 
-The cloud consent modal is not in this set. It is in the code (`src/App.tsx`) and appears on any cloud attempt
-once attestation succeeds; on Hosting it now does — App Check reports `Ready (recaptcha)` / `Token Acquired` with
-the `TL-AI-Web` key, and a consented cloud scan returns a `Cloud model (consented)` verdict.
+The result capture is a real local-only run on a synthetic scam message (both critical rules matched, nothing
+left the device). The consent capture is the deployed app: a Cloud-Assisted scan on a synthetic electricity-bill
+scam, showing the exact text that would be sent with the UPI ID and phone number already replaced by `[UPI_ID]`
+and `[PHONE]`. The judge tools capture shows that same machine's state — Nano unsupported in that Chrome profile
+and App Check on the debug provider, which is why the sidebar reads "Needs attention" there. On Hosting, App
+Check reports `Ready (recaptcha)` with the `TL-AI-Web` key and a consented cloud scan returns a
+`Cloud model (consented)` verdict.
 
 ---
 
