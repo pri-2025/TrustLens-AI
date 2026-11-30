@@ -15,9 +15,9 @@ import { getActiveRulesState } from "./remoteConfig.ts";
  * Runs eval/dataset.json through the real pipeline in three configs:
  *   1. rules only        — Gemini Nano and cloud both skipped
  *   2. rules + Nano      — local-only privacy mode (zero egress by construction)
- *   3. rules + Nano + cloud — balanced mode, ONE up-front consent that states how many
- *      redacted messages may be sent; the pipeline's own cap, App Check and
- *      cloud_enabled checks still apply per message.
+ *   3. rules + cloud — forced cloud with Nano skipped, so the cloud model itself is measured
+ *      in balanced mode with ONE up-front consent that states how many redacted messages may
+ *      be sent; the pipeline's own cap, App Check and cloud_enabled checks still apply per message.
  *
  * Nothing here is estimated: every number comes from a real run in your browser.
  * Gemini Nano and cloud results differ per machine, which is why they are not
@@ -51,7 +51,7 @@ type ConfigKey = "rules" | "nano" | "full";
 const CONFIGS: { key: ConfigKey; title: string; blurb: string }[] = [
   { key: "rules", title: "Rules only", blurb: "deterministic rules, no AI" },
   { key: "nano", title: "Rules + Nano", blurb: "local-only, zero egress" },
-  { key: "full", title: "Rules + Nano + cloud", blurb: "balanced + one consent" }
+  { key: "full", title: "Rules + cloud (forced cloud, skips Nano)", blurb: "forced cloud, Nano skipped, one consent" }
 ];
 
 const rows = (dataset as { messages: Row[] }).messages;
@@ -59,8 +59,13 @@ const rows = (dataset as { messages: Row[] }).messages;
 function optionsFor(key: ConfigKey, consent: boolean): PipelineOptions {
   if (key === "rules") return { privacyMode: "local-only", disableOnDevice: true };
   if (key === "nano") return { privacyMode: "local-only" };
+  // Forcing the cloud stage is the point of this config: with Nano in the way the cloud
+  // model is only reached when the local stage produces no usable result, which is not a
+  // measurement of the cloud model.
   return {
     privacyMode: "balanced",
+    forceCloud: true,
+    disableOnDevice: true,
     requestCloudConsent: consent ? async () => true : undefined
   };
 }
@@ -202,7 +207,7 @@ export default function EvalPanel() {
             style={{ marginTop: 2 }}
           />
           <span>
-            Consent to cloud inference for the third config: up to{" "}
+            Consent to cloud inference for the third config (forced cloud, Gemini Nano skipped): up to{" "}
             <strong>{Math.min(rows.length, usage.limit)}</strong> redacted messages may be sent
             (session cap {usage.limit}; PII redacted, 2000 chars max, App Check required,
             {" "}cloud_enabled = {String(rulesState.cloudEnabled)}). Names and addresses are not redacted.

@@ -197,7 +197,7 @@ What the code actually does:
 ### Headline: the held-out set
 
 These are the honest numbers. `eval/holdout.json` holds **30 synthetic messages (15 scams / 15 legit)** that
-were written *before* the Phase 4 rule changes and were never used to tune them. Reserved example domains,
+were written *before* the second rules iteration and were never used to tune them. Reserved example domains,
 fake numbers, rules-only tier (the layer that behaves identically in every privacy mode).
 
 **Rules-only is deliberately the high-precision first tier of a cascade, not a classifier on its own.** On the
@@ -215,7 +215,7 @@ per-category tables and every misclassified message are in [`eval/RESULTS.md`](e
 ### Development set (the rules were improved after inspecting its misses, so its scores are optimistic)
 
 `eval/dataset.json` — 46 messages (24 scam / 22 legit) used while developing the rules. It is **not** an
-independent measurement: Phase 4 read this set's misses and then broadened the bundled rules from 6 to 12
+independent measurement: the second rules iteration read this set's misses and then broadened the bundled rules from 6 to 12
 (v1.2.0 — fake customer care, job/task fees, guaranteed-return schemes, courier/resale fees, lottery
 coordinators, QR/cashback traps) and made "no rule fires, no model ran" report `CANT_TELL`. Its scores are
 kept for reproducibility, not as a claim about unseen messages.
@@ -224,7 +224,7 @@ kept for reproducibility, not as a claim about unseen messages.
 |---|---|---|---|---|---|---|---|
 | Rules only | 46 | 24 / 22 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
 
-Development-set note, before → after the Phase 4 rules (6 rules, v1.0.0 → 12 rules, v1.2.0):
+Development-set note, before → after the second rules iteration (6 rules, v1.0.0 → 12 rules, v1.2.0):
 0.933 / 0.583 / 0.417 / 0.045 / 0.761 → 0.958 / 0.958 / 0.042 / 0.045 / 0.957.
 
 ### Diagnostic table (development set, in-app `#/eval`)
@@ -235,16 +235,20 @@ Single-run, in-browser `#/eval` measurements from a real Chrome profile on 2026-
 | Configuration | TP | FN | FP | TN | Precision | Recall | FNR | FPR | Accuracy |
 |---|---|---|---|---|---|---|---|---|---|
 | Rules only | 23 | 1 | 1 | 21 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
-| Rules + Gemini Nano | 24 | 0 | 20 | 2 | 0.545 | 1.000 | 0.000 | 0.909 | 0.565 |
-| Rules + Gemini Nano + cloud | 24 | 0 | 19 | 3 | 0.558 | 1.000 | 0.000 | 0.864 | 0.587 |
+| Rules + Gemini Nano (TODO_RERUN) | 24 | 0 | 20 | 2 | 0.545 | 1.000 | 0.000 | 0.909 | 0.565 |
+| Rules + cloud, forced cloud (TODO_RERUN) | 24 | 0 | 19 | 3 | 0.558 | 1.000 | 0.000 | 0.864 | 0.587 |
 
-These rows are reported as measured, and they are **not** an improvement to quote as an accuracy gain. In both
-model runs the on-device stage marked 20 of the 22 legitimate messages `HIGH_RISK` or `SUSPICIOUS` (19 of 22 with
-cloud), most of them with no rule signal at all, so recall rises to 1.000 only by classifying almost everything
-as risky. The two model rows differ by one message because the pipeline returns the Nano verdict as soon as Nano
-answers and reaches the cloud stage only when the local stage produced no usable result. That behaviour of the
-Nano stage is unexplained and needs investigating before any model-tier number is used in a submission; the
-rules-only row above (and the held-out headline) is the only result this project currently stands behind.
+**Both model rows are `TODO_RERUN`: stale, not current results.** They were measured before the model-stage fix
+described next and must be re-measured with `#/eval` before being quoted.
+
+Why the fix exists: in both model runs the on-device stage marked 20 of the 22 legitimate messages `HIGH_RISK` or
+`SUSPICIOUS` (19 of 22 with cloud), most of them with no rule signal at all, so recall reached 1.000 only by
+classifying almost everything as risky. The model prompts are now conservative (routine OTP messages,
+transaction alerts, delivery updates and appointment reminders are `LOW_INDICATORS`, and `SUSPICIOUS`/
+`HIGH_RISK` require a verbatim `evidence` quote), and a code guard in [`src/pipeline.ts`](src/pipeline.ts)
+refuses a model claim that has neither a rule signal nor an evidence quote that actually appears in the message
+(it becomes `CANT_TELL`) and caps a model-only `HIGH_RISK` at `SUSPICIOUS`. Until the rows above are re-run they
+say nothing about the current model stage; the rules-only row (and the held-out headline) is unchanged.
 
 **Remaining errors, stated plainly.**
 
@@ -309,7 +313,7 @@ Then:
 
 ```bash
 npm run dev        # http://127.0.0.1:5173
-npm test           # 154 assertions, no browser, no network
+npm test           # 176 assertions, no browser, no network
 npm run eval       # rules-only evaluation -> eval/RESULTS.md
 npm run build:web        # -> dist-web/ (App Check: recaptcha)
 npm run build:extension  # -> dist-extension/ (App Check: debug, MV3)
@@ -384,7 +388,7 @@ use the debug provider — reCAPTCHA cannot load under MV3.
 - **Pattern-based PII redaction** misses names and addresses.
 - **No Auth or Firestore**, so there is no "was this helpful?" feedback loop yet, and no cross-device history.
 - **Future:** Gmail/WhatsApp share-sheet adapters, more Indian languages (Devanagari, Tamil, Bengali) once a
-  model path exists for them, a curated misinformation-free rule feed with review tooling, and Android/iOS
+  model path exists for them, a curated rule feed with review tooling, and Android/iOS
   clients using the same tiered design.
 
 ---

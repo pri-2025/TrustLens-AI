@@ -4,7 +4,7 @@
  * Runs the REAL production modules (src/rules.ts, src/language.ts, src/classify.ts)
  * over two sets via tsx. No built files, no patched output, no Firebase:
  *   - eval/dataset.json — the original 46 messages, used during rule development
- *   - eval/holdout.json — 30 messages written BEFORE the Phase 4 rule changes, never tuned on
+ *   - eval/holdout.json — 30 messages written BEFORE the second rules iteration, never tuned on
  *
  * Prediction mapping (stated up front, applied identically to both sets):
  *   HIGH_RISK / SUSPICIOUS -> flagged as scam
@@ -91,13 +91,13 @@ const SETS = [
   {
     key: "dataset",
     title: "Original dataset",
-    note: "`eval/dataset.json` — the 46 messages used while developing stages 1-3. Rule development in Phase 4 was informed by its misses.",
+    note: "`eval/dataset.json` — the 46 messages used while developing stages 1-3. The second rules iteration was informed by its misses.",
     data: dataset
   },
   {
     key: "holdout",
     title: "Held-out set",
-    note: "`eval/holdout.json` — 30 messages written before the Phase 4 rule changes and never used to tune them. This is the honest generalisation check.",
+    note: "`eval/holdout.json` — 30 messages written before the second rules iteration and never used to tune them. This is the honest generalisation check.",
     data: holdout
   }
 ];

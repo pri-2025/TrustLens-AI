@@ -1,6 +1,6 @@
 # TrustLens AI — Rules-Only Evaluation
 
-Generated: 2026-11-30T06:42:45.963Z
+Generated: 2026-11-30T09:16:23.897Z
 
 **Engine:** deterministic rules only (`src/rules.ts` + `src/language.ts` + `src/classify.ts`), bundled rule set, no Gemini Nano and no cloud. All messages are synthetic; domains are RFC 2606 reserved names and all numbers are fake.
 
@@ -17,7 +17,7 @@ Generated: 2026-11-30T06:42:45.963Z
 
 ## Original dataset
 
-`eval/dataset.json` — the 46 messages used while developing stages 1-3. Rule development in Phase 4 was informed by its misses.
+`eval/dataset.json` — the 46 messages used while developing stages 1-3. The second rules iteration was informed by its misses.
 
 | | Flagged scam | Not flagged |
 |---|---|---|
@@ -87,7 +87,7 @@ Precision 0.958 · Recall 0.958 · FNR 0.042 · FPR 0.045 · Accuracy 0.957 · C
 
 ## Held-out set
 
-`eval/holdout.json` — 30 messages written before the Phase 4 rule changes and never used to tune them. This is the honest generalisation check.
+`eval/holdout.json` — 30 messages written before the second rules iteration and never used to tune them. This is the honest generalisation check.
 
 | | Flagged scam | Not flagged |
 |---|---|---|
