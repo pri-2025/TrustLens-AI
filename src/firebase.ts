@@ -269,9 +269,18 @@ export function getAIService(): AI {
 
 export function getLocalGenerativeModel(): GenerativeModel {
   const ai = getAIService();
+  // Chrome's Prompt API asks for the expected I/O languages on session creation;
+  // without them it warns that it cannot attest output safety. The pipeline only
+  // sends UTF-8 text (English, plus Hinglish which is English/Latin script) and
+  // expects a JSON text answer, so declare exactly that.
   return getGenerativeModel(ai, {
     mode: InferenceMode.ONLY_ON_DEVICE,
-    onDeviceParams: {}
+    onDeviceParams: {
+      createOptions: {
+        expectedInputs: [{ type: "text", languages: ["en"] }],
+        expectedOutputs: [{ type: "text", languages: ["en"] }]
+      }
+    }
   });
 }
 
