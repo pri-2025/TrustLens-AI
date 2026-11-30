@@ -12,7 +12,7 @@ Deadline: **30 Nov 2026, 2:00 PM PST** (1 Dec 2026, 3:30 AM IST). Verify each ro
 | 3 | Firebase AI Logic imported **and called at runtime** | ✅ | Import: `src/firebase.ts` lines 1–8 (`firebase/ai`: `getAI`, `GoogleAIBackend`, `getGenerativeModel`, `InferenceMode`) and 11 (`firebase/app-check`); Remote Config at `src/remoteConfig.ts` line 312. Calls: `getGenerativeModel(...ONLY_ON_DEVICE)` `src/firebase.ts:272`, `(...ONLY_IN_CLOUD)` `src/firebase.ts:284`, `generateContent` at `src/pipeline.ts:222` (cloud), `src/pipeline.ts:368` and `:379` (on-device). |
 | 4 | App Check in use (debug tokens accepted) | ✅ / ⚠️ | Implemented with two explicit modes (`src/firebase.ts:133` debug provider, `:165` reCAPTCHA Enterprise) and a token awaited before any cloud call (`ensureAppCheckToken`, `src/firebase.ts:196`). **You must still** register a debug token in the console so a live cloud call returns 200 (see step 5 below). |
 | 5 | ≤ 3-minute public YouTube demo, in English | ❌ **todo** | Script: [`DEMO.md`](../DEMO.md). Record, upload as **Public** or **Unlisted** (public is safer for judging), then replace `TODO_YOUTUBE_LINK` in the README. |
-| 6 | Hosted URL (strongly encouraged) | ❌ **todo** | `npm run build:web` then `npx firebase-tools deploy --only hosting`; add the Hosting domain to the reCAPTCHA Enterprise key first. Replace `TODO_HOSTING_LINK` in the README. |
+| 6 | Hosted URL (strongly encouraged) | ✅ deployed, ⚠️ cloud blocked | Live at <https://trustlens-ai-2325f.web.app> (mirror `…firebaseapp.com`), linked from the README header, redeployed with the current UI. Still broken on that domain: reCAPTCHA Enterprise rejects the Hosting key, so App Check token issuance returns 403 and cloud inference cannot run there. |
 | 7 | Platform: Web (Chrome) with Gemini Nano via Firebase AI Logic | ✅ | Web app + Chrome MV3 side-panel extension (`public-extension/manifest.json`). |
 | 8 | Text description | ✅ draft below | Paste into the Devpost form; adjust the links once 5 and 6 are done. |
 | 9 | Project built during the submission period | ✅ | Single-repo history starting `Initial commit` → Phase 0 → this work; all commits dated within the hackathon window. |
@@ -52,14 +52,12 @@ Deadline: **30 Nov 2026, 2:00 PM PST** (1 Dec 2026, 3:30 AM IST). Verify each ro
 
 ## Manual items left for you
 
-1. **Replace the two placeholders** in `README.md`: `TODO_YOUTUBE_LINK` and `TODO_HOSTING_LINK`
-   (they appear in the header only).
-2. **Add real screenshots** to `docs/screenshots/` (currently four flat placeholder PNGs with the right
-   filenames): `01-scan.png`, `02-consent.png`, `03-rules-badge.png`, `04-eval.png` — 1200×675 keeps the
-   README table layout tidy.
-3. **Fill the evaluation table** in `README.md`: run `#/eval` in Chrome, tick consent, run all three
-   configs, and replace the five `TODO_FILL_FROM_EVAL_PAGE` cells in the "Rules + Gemini Nano" and
-   "Rules + Gemini Nano + cloud" rows. Keep the rules-only row as-is (it comes from `npm run eval`).
+1. **Demo video link** — `README.md` still has `TODO_YOUTUBE_LINK` in the header. The hosting links are
+   filled in with both Hosting domains (`trustlens-ai-2325f.web.app` and `trustlens-ai-2325f.firebaseapp.com`).
+2. ~~Add real screenshots~~ — done: `docs/screenshots/` now holds real captures (`01-home.png`,
+   `02-result.png`, `03-judge-tools.png`, `04-eval.png`).
+3. ~~Fill the evaluation table~~ — done: the `#/eval` rows are measured, and the exports are kept in
+   `eval/in-browser/`. Re-run `#/eval` if the rules or prompts change again.
 4. **Register a debug token** (App Check → Apps → Manage debug tokens) so cloud runs return 200 instead of
    403, then confirm `Token: Yes` in the app.
 5. **Publish the Remote Config parameters** (`scam_rules_v1`, `cloud_enabled`, `cloud_request_cap`) —

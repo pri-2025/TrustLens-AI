@@ -52,15 +52,23 @@ There is **no numeric score**, by design. Each result also shows:
 
 ### Screenshots
 
-| Scan result with trace | Consent modal (redacted preview) |
-|---|---|
-| ![Scan result](docs/screenshots/01-scan.png) | ![Consent modal](docs/screenshots/02-consent.png) |
+Captured from the running app (Chrome, 1440×900), committed under `docs/screenshots/`.
 
-| Rules badge (Remote Config) | `#/eval` page |
+| Home — hero, message box and privacy modes | Result — verdict, evidence quotes and next steps |
 |---|---|
-| ![Rules badge](docs/screenshots/03-rules-badge.png) | ![Evaluation page](docs/screenshots/04-eval.png) |
+| ![Home](docs/screenshots/01-home.png) | ![High-risk result](docs/screenshots/02-result.png) |
 
-*These are placeholder images in `docs/screenshots/` until real captures are added.*
+| Judge tools — rules feed, model, App Check, overrides, trace | `#/eval` — rules-only run on the 46-message set |
+|---|---|
+| ![Judge tools](docs/screenshots/03-judge-tools.png) | ![Evaluation page](docs/screenshots/04-eval.png) |
+
+The result capture is a real local-only run on a synthetic scam message (both critical rules matched). The judge
+tools capture shows this machine's actual state: Nano unsupported in that Chrome profile and App Check token not
+acquired, which is why the sidebar reads "Needs attention" there.
+
+Not captured, because it cannot be reproduced on this machine: the cloud consent modal needs a working App Check
+token, and reCAPTCHA token issuance is currently rejected for the Hosting key. The modal is in the code
+(`src/App.tsx`) and appears on any cloud attempt once attestation succeeds.
 
 ---
 
@@ -231,26 +239,41 @@ Development-set note, before → after the second rules iteration (6 rules, v1.0
 
 ### Diagnostic table (development set, in-app `#/eval`)
 
-Single-run, in-browser `#/eval` measurements from a real Chrome profile on 2026-11-30, rules v1.2.0
-(12 rules), over all 46 development messages.
+Single-run, in-browser `#/eval` measurements from a real Chrome profile on 2026-11-30 (09:23, 09:38 and 09:39 UTC),
+rules v1.2.0 (12 rules), over all 46 development messages. Exported straight from the page, not retyped.
 
 | Configuration | TP | FN | FP | TN | Precision | Recall | FNR | FPR | Accuracy |
 |---|---|---|---|---|---|---|---|---|---|
 | Rules only | 23 | 1 | 1 | 21 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
-| Rules + Gemini Nano (TODO_RERUN) | 24 | 0 | 20 | 2 | 0.545 | 1.000 | 0.000 | 0.909 | 0.565 |
-| Rules + cloud, forced cloud (TODO_RERUN) | 24 | 0 | 19 | 3 | 0.558 | 1.000 | 0.000 | 0.864 | 0.587 |
+| Rules + Gemini Nano | 24 | 0 | 1 | 21 | 0.960 | 1.000 | 0.000 | 0.045 | 0.978 |
+| Rules + cloud (forced cloud, skips Nano) | 24 | 0 | 1 | 21 | 0.960 | 1.000 | 0.000 | 0.045 | 0.978 |
 
-**Both model rows are `TODO_RERUN`: stale, not current results.** They were measured before the model-stage fix
-described next and must be re-measured with `#/eval` before being quoted.
+The three `#/eval` exports are kept verbatim in [`eval/in-browser/`](eval/in-browser) (`rules-only.md`,
+`rules-nano.md`, `rules-cloud.md`) so the table can be checked against what the page produced.
 
-Why the fix exists: in both model runs the on-device stage marked 20 of the 22 legitimate messages `HIGH_RISK` or
-`SUSPICIOUS` (19 of 22 with cloud), most of them with no rule signal at all, so recall reached 1.000 only by
-classifying almost everything as risky. The model prompts are now conservative (routine OTP messages,
+These three rows are the whole comparison, and there is deliberately no "rules + Nano + cloud" row: the pipeline
+returns the on-device answer as soon as Nano produces a valid one, so cloud is only reached when Nano fails. A
+combined row would be the Nano row again. Measuring the cloud model on its own requires skipping Nano, which is
+what the third config does.
+
+**Read these honestly.** This is the development set — the same 46 messages used to write the rules — so the
+numbers are optimistic, and each row is a single run on one machine with one browser. What the model rows show is
+that the earlier over-flagging is gone: legitimate messages now stay unflagged (`FPR 0.045`, a single message,
+the same `L08` the rules already misread), instead of the 19–20 false positives these rows previously carried.
+That is a fix of a defect, not evidence that the model tier generalises; the held-out rules-only row above is
+still the only number this project measures on messages no rule was tuned against.
+
+The two remaining errors, named: the Nano row's one false positive is `L06`, an on-device `SUSPICIOUS` with no
+rule signal (the model quoted the message, so the evidence guard allowed it); the cloud row's one error is `L08`,
+reported as `RULES_ONLY`, meaning that message never received a cloud answer and fell back to the rules verdict.
+
+Why the model stage was changed: in the first model runs the on-device stage marked 20 of the 22 legitimate
+messages `HIGH_RISK` or `SUSPICIOUS` (19 of 22 with cloud), most with no rule signal at all, so recall reached
+1.000 only by classifying almost everything as risky. The prompts are now conservative (routine OTP messages,
 transaction alerts, delivery updates and appointment reminders are `LOW_INDICATORS`, and `SUSPICIOUS`/
 `HIGH_RISK` require a verbatim `evidence` quote), and a code guard in [`src/pipeline.ts`](src/pipeline.ts)
-refuses a model claim that has neither a rule signal nor an evidence quote that actually appears in the message
-(it becomes `CANT_TELL`) and caps a model-only `HIGH_RISK` at `SUSPICIOUS`. Until the rows above are re-run they
-say nothing about the current model stage; the rules-only row (and the held-out headline) is unchanged.
+refuses a model claim with neither a rule signal nor an evidence quote that appears in the message (it becomes
+`CANT_TELL`) and caps a model-only `HIGH_RISK` at `SUSPICIOUS`.
 
 **Remaining errors, stated plainly.**
 
