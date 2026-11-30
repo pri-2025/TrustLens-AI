@@ -63,12 +63,12 @@ Captured from the running app (Chrome, 1440×900), committed under `docs/screens
 | ![Judge tools](docs/screenshots/03-judge-tools.png) | ![Evaluation page](docs/screenshots/04-eval.png) |
 
 The result capture is a real local-only run on a synthetic scam message (both critical rules matched). The judge
-tools capture shows this machine's actual state: Nano unsupported in that Chrome profile and App Check token not
-acquired, which is why the sidebar reads "Needs attention" there.
+tools capture shows this machine's actual state: Nano unsupported in that Chrome profile and App Check running on
+the debug provider, which is why the sidebar reads "Needs attention" there.
 
-Not captured, because it cannot be reproduced on this machine: the cloud consent modal needs a working App Check
-token, and reCAPTCHA token issuance is currently rejected for the Hosting key. The modal is in the code
-(`src/App.tsx`) and appears on any cloud attempt once attestation succeeds.
+The cloud consent modal is not in this set. It is in the code (`src/App.tsx`) and appears on any cloud attempt
+once attestation succeeds; on Hosting it now does — App Check reports `Ready (recaptcha)` / `Token Acquired` with
+the `TL-AI-Web` key, and a consented cloud scan returns a `Cloud model (consented)` verdict.
 
 ---
 

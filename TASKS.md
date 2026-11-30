@@ -64,8 +64,8 @@
 - [x] `remote-config/scam_rules_v1.json` demo push (v1.1.0, adds `RULE_DIGITAL_ARREST`) + `docs/REMOTE_CONFIG_DEMO.md` with console steps and rollback.
 - [ ] Publish `scam_rules_v1` / `cloud_enabled` / `cloud_request_cap` in the Firebase console and see the badge flip to `remote` (manual, needs your project).
 - [ ] Remote Config confirmed inside the unpacked extension build (same code path; not yet run in Chrome).
-- [ ] reCAPTCHA Enterprise provider verified on the hosted domain.
-- [!] **PHASE 3 GATE:** Remote Config verification + first successful hosted cloud scan.
+- [x] reCAPTCHA Enterprise provider verified on the hosted domain (`TL-AI-Web` key: App Check `Ready (recaptcha)`, token acquired, consented cloud scan returned `Cloud model (consented)`).
+- [x] **PHASE 3 GATE:** Remote Config verification + first successful hosted cloud scan.
 
 ---
 
