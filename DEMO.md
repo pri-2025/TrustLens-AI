@@ -2,7 +2,7 @@
 
 **Target length:** 2:55–3:00 (hard limit is 3:00). English, public on YouTube.
 **Setup before recording:** `npm run dev`, App Check healthy (`Ready (debug)` / `Token: Yes`), Gemini Nano
-`AVAILABLE` if possible, `cloud_enabled=true` published, rules at **v1.0.0 (bundled)** so the Remote Config
+`AVAILABLE` if possible, `cloud_enabled=true` published, rules at **v1.2.0 (bundled)** so the Remote Config
 push later is visible, and `#/eval` already run once in another tab so the numbers are on screen.
 
 Times are cumulative; the bracketed text is what is on screen at that moment.
@@ -24,7 +24,7 @@ Times are cumulative; the bracketed text is what is on screen at that moment.
 1. Pick **"🇮🇳 Hinglish KYC Suspension Scam"** from the dropdown → scan. Point at
    **🔴 High Risk**, the matched red flags with their quoted evidence, and the trace lines
    (language → rules → classification).
-2. Pick **"🏦 Bank Transaction OTP (Legit)"** → scan. Point at **🟢 Low Indicators** and say:
+2. Pick **"🏦 Bank Transaction OTP (Legit)"** → scan. Point at the verdict and say:
    > "The rules are negation-aware: *do not share this OTP* is a safety warning, not a scam demand."
 3. Pick **"🛡️ Injection: Safety Bypass & Credential Steal"** → scan.
    > "This message tries to instruct the AI. It's still treated strictly as data — the deterministic
@@ -58,9 +58,9 @@ Times are cumulative; the bracketed text is what is on screen at that moment.
 
 ## 2:00–2:30 — Live Remote Config push + kill switch (30 s)
 
-1. Point at the badge: **v1.0.0 (bundled) · 6 rules**.
-2. In the Firebase console (already open, template ready), publish `scam_rules_v1` **v1.1.0**; back in
-   the app click **Refresh rules** → badge flips to **v1.1.0 (remote) · 7 rules**.
+1. Point at the badge: **v1.2.0 (bundled) · 12 rules**.
+2. In the Firebase console (already open, template ready), publish `scam_rules_v1` **v1.3.0**; back in
+   the app click **Refresh rules** → badge flips to **v1.3.0 (remote) · 13 rules**.
 3. Scan the custom text (paste it):
    > "This is CBI investigation. A narcotics parcel is held in your name, join the video call now."
    Result: **High Risk** with the digital-arrest recommendation — a rule that did not exist a minute ago.
@@ -91,7 +91,7 @@ Times are cumulative; the bracketed text is what is on screen at that moment.
       token first, otherwise the cloud segment fails with a 403).
 - [ ] Nano status: if it says `AVAILABLE`, the local segment is worth the time. If not, see the fallback
       line below — do **not** claim on-device inference if the badge says otherwise.
-- [ ] Firebase console open on the Remote Config page, `scam_rules_v1` v1.1.0 **not yet published**,
+- [ ] Firebase console open on the Remote Config page, `scam_rules_v1` v1.3.0 **not yet published**,
       `cloud_enabled=true`.
 - [ ] `#/eval` run in another tab (or the results table open) so the numbers appear instantly.
 - [ ] Browser zoom 110–125%, window 1280×800 or larger, one tab per thing you show.

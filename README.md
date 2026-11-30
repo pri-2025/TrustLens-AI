@@ -194,38 +194,57 @@ What the code actually does:
 
 ## Evaluation
 
-Measured with the rules-only tier over a **46-message synthetic dataset** (24 scam / 22 legit, 47.8% legit),
-on reserved example domains and fake numbers. Reproduce with `npm run eval`; full output in
-[`eval/RESULTS.md`](eval/RESULTS.md).
+Measured with the rules-only tier (identical in every privacy mode) on **two** sets, on reserved example
+domains and fake numbers. Reproduce with `npm run eval`; full output, per-category tables and every
+misclassified message are in [`eval/RESULTS.md`](eval/RESULTS.md).
 
-| Metric | Rules only |
-|---|---|
-| Precision | 0.933 (93.3%) |
-| Recall | 0.583 (58.3%) |
-| False-negative rate (missed scams) | 0.417 (41.7%) |
-| False-positive rate (legit flagged) | 0.045 (4.5%) |
-| Accuracy | 0.761 (76.1%) |
+| Set | Messages | Scam / legit | Precision | Recall | FNR | FPR | Accuracy |
+|---|---|---|---|---|---|---|---|
+| Original dataset (`eval/dataset.json`, used during development) | 46 | 24 / 22 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
+| Held-out set (`eval/holdout.json`, written before the Phase 4 rules) | 30 | 15 / 15 | 1.000 | 0.600 | 0.400 | 0.000 | 0.800 |
+
+`HIGH_RISK`/`SUSPICIOUS` count as flagged; `CANT_TELL` does not. Before Phase 4 the bundled rules scored
+0.933 / 0.583 / 0.417 / 0.045 / 0.761 on the original dataset (6 rules, v1.0.0). Phase 4 broadened the bundled
+set to 12 rules (v1.2.0) for fake customer care, job/task fees, guaranteed-return schemes, courier/resale
+fees, lottery coordinators and QR/cashback traps, and made "no rule fires, no model ran" report `CANT_TELL`.
 
 | Configuration | Precision | Recall | FNR | FPR | Accuracy |
 |---|---|---|---|---|---|
-| Rules only | 0.933 | 0.583 | 0.417 | 0.045 | 0.761 |
+| Rules only | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
 | Rules + Gemini Nano | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
 | Rules + Gemini Nano + cloud | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
 
-The rules tier is the cheapest and most predictable layer of a tiered system, and these numbers should be
-read that way: **10 of 24 scams in this dataset produced no usable rule signal** and one legitimate message
-was flagged. The misses are listed individually in `eval/RESULTS.md`; the largest cluster is politely
-worded social engineering ("this is Priya from customer care…", "kindly contact our coordinator on
-WhatsApp"), which is exactly where a language model is expected to add value — that expectation is not yet
-measured here.
+(The three-configuration table is the in-app `#/eval` run over `eval/dataset.json`; the Nano and cloud rows
+need a real Chrome profile and are left as placeholders rather than guessed.)
+
+**Remaining errors, stated plainly.**
+
+- Original dataset — 1 missed scam (`S15`: a disconnection threat phrased as "your supply will be cut off,
+  contact the billing officer", where the cut-off phrase is not tied to a recognised utility noun) and 1
+  false positive (`L08`: "You do not need to enter your PIN to receive money" is safety advice that reads
+  like a PIN request).
+- Held-out set — 6 of 15 scams produced no rule signal: `H01` (fake "verification desk" call-back),
+  `H07` ("Diwali bumper draw" + claims agent, where the sentence break defeats the proximity window),
+  `H08` ("registration charge dena hoga" in Hinglish word order), `H09` (a Hinglish bill threat whose
+  "connection kat jayega" is separated from "aapka bijli"), `H12` (card reactivation asking to confirm
+  number/expiry/CVV) and `H14` (remote-access app + refund). These are reported, not fixed: the held-out
+  set was written before the rule changes and was deliberately not used to tune them.
+- Both sets are small (46 and 30 self-authored messages); they are smoke tests, not benchmarks, and the
+  author overlap means blind spots can still coincide.
 
 ### What happens when no rule fires
 
-After the rules stage, if Gemini Nano is unavailable (or skipped) and cloud inference is not permitted, the
-result comes from `classifyFromRules` alone: with no matched signals and an English/Hinglish message the
-verdict is **"Low Indicators"**. In other words, a message the pipeline never actually understood can be
-reported as low-indicator — this is a known limitation of the tiered design, not a claim of safety, and the
-routing trace shows that no model ran. On unsupported scripts the same path returns **"Can't Tell"**.
+If Gemini Nano is unavailable (or skipped) and cloud inference is not permitted, the result comes from
+`classifyRulesOnly` ([`src/classify.ts`](src/classify.ts)), not from a model:
+
+- **No rule matched → "Can't Tell"** with the text *"Not enough evidence; this is not a safety check."*
+  Absence of rule hits is not evidence of safety, so the app refuses to judge.
+- A weak single-signal match also returns **"Can't Tell"** — only the strong deterministic outcomes
+  (`High Risk`, `Suspicious`) are asserted from rules alone.
+- **"Low Indicators" is only reachable when a model actually ran and found nothing.**
+
+Every result still shows the routing trace and the active rules version, so the user can see that no model
+produced the verdict. `CANT_TELL` is counted as not-flagged in the tables above.
 
 ---
 
@@ -261,7 +280,7 @@ Then:
 
 ```bash
 npm run dev        # http://127.0.0.1:5173
-npm test           # 120 assertions, no browser, no network
+npm test           # 154 assertions, no browser, no network
 npm run eval       # rules-only evaluation -> eval/RESULTS.md
 npm run build:web        # -> dist-web/ (App Check: recaptcha)
 npm run build:extension  # -> dist-extension/ (App Check: debug, MV3)
@@ -354,14 +373,15 @@ use the debug provider — reCAPTCHA cannot load under MV3.
 │   ├── firebase.ts          # Firebase init, App Check modes/token, model factories, Nano readiness
 │   ├── remoteConfig.ts      # versioned rules feed: validate, remote → cached → bundled
 │   ├── rules.ts             # rule evaluation, negation handling
-│   ├── rules.default.json   # bundled rule set (v1.0.0, 6 rules)
+│   ├── rules.default.json   # bundled rule set (v1.2.0, 12 rules)
 │   ├── pii.ts               # pattern-based PII detection + redaction
 │   └── language.ts          # English / Hinglish / unsupported script detection
 ├── public-extension/        # MV3 manifest + service worker (extension build only)
 ├── remote-config/
-│   └── scam_rules_v1.json   # demo push: v1.1.0, 7 rules (adds RULE_DIGITAL_ARREST)
+│   └── scam_rules_v1.json   # demo push: v1.3.0, 13 rules (adds RULE_DIGITAL_ARREST)
 ├── eval/
-│   ├── dataset.json         # 46 synthetic evaluation messages
+│   ├── dataset.json         # 46 synthetic evaluation messages (development set)
+│   ├── holdout.json         # 30 held-out messages, never used for tuning
 │   ├── run-eval.mjs         # `npm run eval` (tsx, real modules)
 │   └── RESULTS.md           # generated rules-only report
 ├── tests/

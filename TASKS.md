@@ -73,6 +73,11 @@
 - [x] Standalone evaluation script with a synthetic dataset (`eval/dataset.json`: 46 messages, 22 legit = 47.8%).
 - [x] Rules-only benchmark: `npm run eval` → `eval/RESULTS.md` (confusion matrix, precision, recall, FNR, FPR, per-category, every misclassification with reason).
 - [x] `#/eval` in-app harness for three configs (rules / rules + Nano / rules + Nano + cloud) with one up-front consent, JSON + Markdown export.
+- [x] Phase 4 recall pass: bundled rules broadened to 12 rules (v1.2.0) covering fake customer care, job/task fees, guaranteed-return and double-your-money schemes, courier/resale delivery fees, lottery co-ordinators and QR/cashback traps, English + Hinglish. Remote demo push bumped to v1.3.0 (13 rules incl. `RULE_DIGITAL_ARREST`) so a push is still newer than the bundled set.
+- [x] Rules-only fallback now returns `CANT_TELL` ("Not enough evidence; this is not a safety check") when no rule fired and no model ran; `LOW_INDICATORS` only with a model result.
+- [x] Held-out set `eval/holdout.json` (30 messages, 15 legit) written **before** the rule changes; `npm run eval` reports both tables and every misclassification.
+- [x] Held-out misses (6/15 scams) reported and deliberately **not** tuned away: rules-only recall 0.958 original / 0.600 held-out, FPR 0.045 / 0.000.
+- [x] `npm test` grown to 154 assertions (adds Phase 4 rule and fallback checks).
 - [ ] Record Rules + Gemini Nano numbers in a real Chrome profile.
 - [ ] Record full hybrid (cloud) numbers, with App Check healthy.
 - [ ] Threshold tuning based on measured misses (out of scope until Nano/cloud numbers exist).

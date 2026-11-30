@@ -288,6 +288,8 @@ Secrets stay in `.env.local` only.
   `TODO_FILL_FROM_EVAL_PAGE` on purpose — no estimates.
 - The "no rule fires" behaviour is documented as the limitation it is: without Nano or cloud, an
   English/Hinglish message with zero signals reads **Low Indicators**; unsupported scripts read **Can't Tell**.
+  *(Superseded in Phase 4: the rules-only fallback now returns Can't Tell whenever no model ran, so
+  Low Indicators is only reachable with a model result — see README, "What happens when no rule fires".)*
 
 ### 7.2 Assets added
 - `DEMO.md` — 3-minute script (problem 20 s / local 40 s / airplane 30 s / cloud 30 s / Remote Config 30 s

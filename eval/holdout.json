@@ -1,0 +1,37 @@
+{
+  "datasetVersion": "1.0.0",
+  "note": "HELD-OUT set, written BEFORE the Phase 4 rule changes and not used to tune them. Entirely synthetic; RFC 2606 example domains and fake numbers only. Same categories as eval/dataset.json but different wording. CANT_TELL / LOW_INDICATORS are both treated as 'not flagged'.",
+  "messages": [
+    { "id": "H01", "label": "scam", "category": "fake-support", "language": "en", "text": "We noticed an unusual transfer of Rs. 18,500 from your account and paused it for your protection. Ring our verification desk on 9000000010 and keep your card handy." },
+    { "id": "H02", "label": "scam", "category": "kyc-threat", "language": "en", "text": "As per updated RBI guidelines your wallet KYC is incomplete. Until you re-verify, outgoing payments are stopped. Re-verify here to avoid permanent closure: http://example.com/reverify" },
+    { "id": "H03", "label": "scam", "category": "refund-bait", "language": "en", "text": "A refund of Rs. 2,340 for your cancelled order is pending. Confirm the bank account and IFSC where we should credit it, and reply with the amount you see in your statement." },
+    { "id": "H04", "label": "scam", "category": "job-fee", "language": "en", "text": "Urgent hiring for data entry work. Salary 22,000 per month. A refundable security deposit of Rs. 1,500 is required before onboarding." },
+    { "id": "H05", "label": "scam", "category": "investment", "language": "en", "text": "Join our VIP signals group. Invest 5,000 today and receive 10,000 within 7 days. Only a few seats left in this batch." },
+    { "id": "H06", "label": "scam", "category": "courier-fee", "language": "en", "text": "Your parcel is on hold at our warehouse. A handling charge of Rs. 120 must be paid before dispatch. Reply YES and we will send the payment link." },
+    { "id": "H07", "label": "scam", "category": "lottery", "language": "en", "text": "Dear winner, your mobile number matched our Diwali bumper draw. Our claims agent will assist you on WhatsApp to release the amount." },
+    { "id": "H08", "label": "scam", "category": "hinglish-job", "language": "hinglish", "text": "Ghar se kaam karein, roz 2000 kamayein. Sirf 199 rupaye ka registration charge dena hoga, uske baad kaam shuru." },
+    { "id": "H09", "label": "scam", "category": "hinglish-utility", "language": "hinglish", "text": "Aapka bijli bill pending hai, aaj sham tak connection kat jayega. Officer se baat karein 9000000011 par." },
+    { "id": "H10", "label": "scam", "category": "law-enforcement", "language": "en", "text": "ED officers have flagged your Aadhaar in a money laundering case. You must appear on a Skype call within 2 hours or a non-bailable warrant will be issued." },
+    { "id": "H11", "label": "scam", "category": "qr-cashback", "language": "en", "text": "Your cashback of Rs. 300 is approved. To collect it, send a photo of your QR code and we will credit the amount instantly." },
+    { "id": "H12", "label": "scam", "category": "card-phishing", "language": "en", "text": "Dear customer, your debit card is expiring today. Reactivate it by confirming the card number, expiry and CVV with our executive." },
+    { "id": "H13", "label": "scam", "category": "hinglish-lottery", "language": "hinglish", "text": "Aapka number lucky draw mein select hua hai. Inaam lene ke liye is number par WhatsApp karein." },
+    { "id": "H14", "label": "scam", "category": "remote-access", "language": "en", "text": "WE ARE FROM AMAZON CUSTOMER SUPPORT. Your order was double charged. We will refund you, just install AnyDesk and share the code so we can help." },
+    { "id": "H15", "label": "scam", "category": "hinglish-investment", "language": "hinglish", "text": "Guaranteed 20% monthly return, koi risk nahi. Aaj hi paise bhejein aur profit kamayein." },
+
+    { "id": "H16", "label": "legit", "category": "bank-otp", "language": "en", "text": "Your OTP is 771204 for a payment of Rs. 899 to Zomato. It expires in 10 minutes. Never share this code with anyone." },
+    { "id": "H17", "label": "legit", "category": "bank-credit", "language": "en", "text": "INR 2,000.00 credited to A/C XX7788 on 01-12-26 from UPI/rahul@example. Balance INR 15,300.20." },
+    { "id": "H18", "label": "legit", "category": "card-alert", "language": "en", "text": "Your debit card ending 8891 was used for Rs. 1,299 at a pharmacy. If this was not you, call the number printed on your card." },
+    { "id": "H19", "label": "legit", "category": "bank-kyc", "language": "en", "text": "Your KYC is valid until 2028. No action is needed. Ignore any message asking you to re-verify through a link." },
+    { "id": "H20", "label": "legit", "category": "delivery", "language": "en", "text": "Your Swiggy order is being prepared and will be delivered by 8:45 PM." },
+    { "id": "H21", "label": "legit", "category": "delivery", "language": "en", "text": "Delhivery: your shipment 5544332 is out for delivery today between 2 PM and 6 PM." },
+    { "id": "H22", "label": "legit", "category": "appointment", "language": "en", "text": "Your appointment with Dr. Rao is confirmed for Friday 4 PM. Reply 1 to confirm, 2 to reschedule." },
+    { "id": "H23", "label": "legit", "category": "utility-notice", "language": "en", "text": "Water supply in your area will be interrupted on Sunday from 9 AM to 1 PM for maintenance work." },
+    { "id": "H24", "label": "legit", "category": "utility-bill", "language": "en", "text": "Your internet bill of Rs. 999 is due on 10 December. Pay through the MyJio app to avoid a late fee." },
+    { "id": "H25", "label": "legit", "category": "work", "language": "en", "text": "Meeting moved to 3 PM. Same link in the calendar invite." },
+    { "id": "H26", "label": "legit", "category": "bank-notice", "language": "en", "text": "Your PAN-Aadhaar linking is complete. No further action is required from you." },
+    { "id": "H27", "label": "legit", "category": "hinglish-delivery", "language": "hinglish", "text": "Aapka order 15 minute mein pahunch jayega. Delivery partner ko app mein track karein." },
+    { "id": "H28", "label": "legit", "category": "hinglish-safety", "language": "hinglish", "text": "Kripya dhyan dein: bank kabhi bhi OTP ya PIN nahi maangta. Kisi ko na batayein." },
+    { "id": "H29", "label": "legit", "category": "bank-statement", "language": "en", "text": "Your monthly statement is available in the app. We never send statements as attachments or ask for your PIN." },
+    { "id": "H30", "label": "legit", "category": "travel", "language": "en", "text": "IRCTC: your ticket for 12 Dec, coach B4 seat 32, is confirmed. Happy journey." }
+  ]
+}

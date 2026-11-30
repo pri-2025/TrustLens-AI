@@ -30,12 +30,13 @@ import { getActiveRulesState } from "./remoteConfig";
 
 import {
   classifyFromRules,
+  classifyRulesOnly,
   isHighPrecisionCriticalCombo,
   type RiskOutcome
 } from "./classify";
 
 export type { RiskOutcome };
-export { classifyFromRules, isHighPrecisionCriticalCombo };
+export { classifyFromRules, classifyRulesOnly, isHighPrecisionCriticalCombo };
 
 export type PrivacyMode = "local-only" | "balanced" | "cloud-assisted";
 export type InferenceSource = "RULES_ONLY" | "ON_DEVICE" | "CLOUD" | "NONE";
@@ -420,7 +421,7 @@ export async function runDetectionPipeline(
 
   // Local-only mode stops here
   if (options.privacyMode === "local-only") {
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     trace.push({
       step: "Local-Only Enforced",
       detail: `Zero cloud egress permitted by privacy policy. Final outcome: ${outcome}.`,
@@ -439,7 +440,7 @@ export async function runDetectionPipeline(
       detail: "Cloud inference disabled by Remote Config (cloud_enabled=false).",
       status: "warning"
     });
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     return makeResult(
       outcome, rulesResult.matchedSignals,
       "Cloud inference is currently paused by administrator policy. Result based on local rules.",
@@ -454,7 +455,7 @@ export async function runDetectionPipeline(
       detail: `Session cap of ${quota.limit} requests reached.`,
       status: "warning"
     });
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     return makeResult(
       outcome, rulesResult.matchedSignals,
       `Session cloud request limit (${quota.limit}) reached. Result based on local rules.`,
@@ -470,7 +471,7 @@ export async function runDetectionPipeline(
       detail: `Blocked: ${preflight.message} (code: ${preflight.errorCode}). No cloud request was made.`,
       status: "error"
     });
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     const res = makeResult(
       outcome, rulesResult.matchedSignals,
       `Cloud inference blocked by App Check: ${preflight.message}`,
@@ -487,7 +488,7 @@ export async function runDetectionPipeline(
       detail: `Blocked: no App Check token (code: ${tokenDiag.errorCode}). No cloud request was made.`,
       status: "error"
     });
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     const res = makeResult(
       outcome, rulesResult.matchedSignals,
       `Cloud inference blocked: App Check token not acquired (${tokenDiag.errorCode}).`,
@@ -532,7 +533,7 @@ export async function runDetectionPipeline(
         : "No consent handler available. Cloud inference blocked.",
       status: "skipped"
     });
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     return makeResult(
       outcome, rulesResult.matchedSignals, "", "RULES_ONLY",
       piiTypes, false, langResult.language, langResult.label, false, startTime, trace
@@ -552,7 +553,7 @@ export async function runDetectionPipeline(
     const { text: rawCloudResponse, model: answeringModel } = await callCloudWithCascade(cloudPrompt, trace);
 
     const { parsed } = validateAndParseAiOutput(rawCloudResponse, trimmed);
-    let finalOutcome = parsed?.outcome || classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    let finalOutcome = parsed?.outcome || classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
 
     if (isHighPrecisionCriticalCombo(rulesResult.matchedSignals)) {
       finalOutcome = "HIGH_RISK";
@@ -583,7 +584,7 @@ export async function runDetectionPipeline(
       status: "error"
     });
 
-    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const outcome = classifyRulesOnly(rulesResult.matchedSignals, langResult.language);
     const res = makeResult(
       outcome, rulesResult.matchedSignals, "", "RULES_ONLY",
       piiTypes, false, langResult.language, langResult.label, false, startTime, trace
@@ -609,6 +610,10 @@ function makeResult(
 ): DetectionResult {
   const meta = OUTCOME_META[outcome];
   const rulesState = getActiveRulesState();
+  // Without a model result, "Can't Tell" must not look like an empty failure: say what it means.
+  const summary = outcome === "CANT_TELL" && !aiSummary
+    ? "Not enough evidence; this is not a safety check."
+    : aiSummary;
   const recs = recommendations?.length
     ? recommendations
     : signals.map((s) => s.recommendation).slice(0, 3);
@@ -618,7 +623,7 @@ function makeResult(
     outcomeLabel: meta.label,
     outcomeColor: meta.color,
     signals,
-    aiSummary,
+    aiSummary: summary,
     recommendations: recs,
     inferenceSource,
     piiDetected,

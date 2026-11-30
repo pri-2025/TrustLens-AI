@@ -252,3 +252,19 @@ precision 0.933 · recall 0.583 · false-negative rate 0.417 · false-positive r
 | README setup commands in a fresh clone | **VERIFIED** | see final report |
 | Real screenshots, YouTube link, Hosting URL, eval Nano/cloud rows, GitHub About text | **UNVERIFIED / manual** | listed in the checklist |
 | License detection on GitHub's About panel | **UNVERIFIED** | needs a page reload; text is canonical Apache-2.0 |
+
+---
+
+## 11. Phase 4 recall pass (30 Nov 2026)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Rules-only fallback returns `CANT_TELL` when no rule fired and no model ran | **VERIFIED** | `src/classify.ts` `classifyRulesOnly`; `src/pipeline.ts` imports it on every rules-only path (8 call sites, incl. the cloud-unparsable fallback) |
+| `LOW_INDICATORS` only reachable with a model result | **VERIFIED** | `tests/phase4-eval.mjs` §4 (mock Nano returns LOW_INDICATORS) vs §3 (no model → CANT_TELL) |
+| Bundled rules broadened to 12 rules / v1.2.0 | **VERIFIED** | `npm run eval`, `tests/phase4-eval.mjs` §5, `tests/remote-config-eval.mjs` |
+| Remote Config demo push is newer than bundled | **VERIFIED** | `remote-config/scam_rules_v1.json` v1.3.0, 13 rules (`RULE_DIGITAL_ARREST` stays remote-only and is asserted to change behaviour) |
+| Original dataset metrics improved | **VERIFIED** | 0.933/0.583/0.417/0.045/0.761 → 0.958/0.958/0.042/0.045/0.957 (1 FN, 1 FP) |
+| Held-out set independent of the new patterns | **VERIFIED (process)** | `eval/holdout.json` written before the rule edits; its 6 misses are documented and left unfixed |
+| Held-out metrics | **VERIFIED** | 1.000 precision / 0.600 recall / 0.400 FNR / 0.000 FPR / 0.800 accuracy (9 TP, 6 FN, 0 FP, 15 TN; 21 CANT_TELL) |
+| `npm test` after the changes | **VERIFIED** | 154 assertions, all suites pass |
+| Nano / cloud rows of the README table | **UNVERIFIED / manual** | still TODO_FILL_FROM_EVAL_PAGE; needs Chrome + App Check |

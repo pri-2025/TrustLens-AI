@@ -32,6 +32,21 @@ export function isHighPrecisionCriticalCombo(signals: RuleSignal[]): boolean {
   return false;
 }
 
+/**
+ * Classification when NO model produced a result (rules-only fallback paths).
+ *
+ * `LOW_INDICATORS` is reserved for the case where a model actually ran and found nothing.
+ * Without a model, absence of rule hits is not evidence of safety, so the honest answer is
+ * `CANT_TELL` ("Not enough evidence; this is not a safety check").
+ * Weak single-medium-signal results are also `CANT_TELL`: only the strong deterministic
+ * outcomes HIGH_RISK / SUSPICIOUS are asserted from rules alone.
+ */
+export function classifyRulesOnly(signals: RuleSignal[], lang: DetectedLanguage): RiskOutcome {
+  const outcome = classifyFromRules(signals, lang);
+  if (outcome === "HIGH_RISK" || outcome === "SUSPICIOUS") return outcome;
+  return "CANT_TELL";
+}
+
 export function classifyFromRules(signals: RuleSignal[], lang: DetectedLanguage): RiskOutcome {
   if (isHighPrecisionCriticalCombo(signals)) {
     return "HIGH_RISK";

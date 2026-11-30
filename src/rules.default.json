@@ -1,15 +1,15 @@
 {
-  "rulesVersion": "1.0.0",
-  "updatedAt": "2026-11-29T23:30:00Z",
+  "rulesVersion": "1.2.0",
+  "updatedAt": "2026-11-30T09:00:00Z",
   "rules": [
     {
       "id": "RULE_OTP_PIN_REQUEST",
       "name": "Credential / OTP / PIN Demand",
       "severity": "critical",
-      "description": "Message explicitly asks you to share or submit your OTP, PIN, CVV, or banking password.",
+      "description": "Message explicitly asks you to share, submit or read out your OTP, PIN, CVV, or banking password.",
       "recommendation": "Never share OTP, PIN, or CVV with anyone. Official organizations will never ask for them.",
       "patterns": [
-        "\\b(?:share|enter|send|provide|give|tell|submit|reveal)\\s+(?:your\\s+)?(?:otp|one[- ]time[- ]password|pin|upi[- ]pin|cvv|password)\\b",
+        "\\b(?:share|enter|send|provide|give|tell|submit|reveal|read\\s+out)\\s+(?:with\\s+|me\\s+)?(?:your\\s+)?(?:the\\s+)?(?:\\d[- ]?digit\\s+)?(?:otp|one[- ]time[- ]password|pin|upi[- ]pin|cvv|password)\\b",
         "\\b(?:call|contact|message|reply)\\s+(?:with|giving|sharing)\\s+(?:otp|pin|cvv)\\b",
         "\\b(?:otp|pin|cvv|password)\\s+(?:batayein|batao|bhejein|bhejo|dein|do|daalein|daalo)\\b",
         "\\b(?:verify|unfreeze|unlock)\\s+(?:karne\\s+ke\\s+liye)\\s+(?:otp|pin)\\s+(?:dein|batao)\\b"
@@ -26,11 +26,14 @@
       "patterns": [
         "\\b(?:account|card|sim|kyc|profile|netbanking|wallet)\\s+(?:\\w+\\s+){0,3}(?:will\\s+be\\s+|is\\s+being\\s+|has\\s+been\\s+)?(?:blocked|locked|suspended|terminated|deactivated|frozen|closed)\\b",
         "\\b(?:electricity|power|gas|water)\\s+(?:connection\\s+)?(?:will\\s+be\\s+|is\\s+being\\s+)?(?:disconnected|cut[- ]off)\\b",
+        "\\b(?:electricity|power|water|gas)\\s+supply\\s+will\\s+be\\s+(?:cut[- ]off|disconnected)\\b",
         "\\b(?:act\\s+immediately|immediate\\s+action\\s+required|within\\s+(?:24|12|6|2)\\s+hours?|final\\s+notice|urgent\\s+notice)\\b",
         "\\b(?:update|complete|verify)\\s+kyc\\s*(?:immediately|now|urgently|today)?\\b",
         "\\b(?:turant|jaldi|aaj\\s+hi)\\s+(?:kyc|update|karein|karo|sampark\\s+karein)\\b",
         "\\baapka\\s+(?:account|khata|sim|bijli)\\s+(?:band|disconnect|kat)\\s+(?:ho\\s+jayega|kar\\s+diya\\s+jayega)\\b",
-        "\\bkyc\\s+(?:update\\s+karein|nahi\\s+karwaya\\s+toh)\\b"
+        "\\baapka\\s+(?:bijli|pani|gas)\\s+(?:connection\\s+)?(?:\\w+\\s+){0,2}(?:disconnect|band|kat)\\s+(?:ho\\s+)?(?:jaye?ga|kar\\s+diya\\s+jayega)\\b",
+        "\\bkyc\\s+(?:update\\s+karein|nahi\\s+karwaya\\s+toh)\\b",
+        "\\b(?:stopped|blocked)\\s+until\\s+you\\s+re[- ]?verif(?:y|ied)\\b"
       ],
       "flags": "gi",
       "languages": ["en", "hinglish"]
@@ -55,12 +58,14 @@
       "id": "RULE_IMPERSONATION",
       "name": "Authority Impersonation",
       "severity": "high",
-      "description": "Impersonates recognized banks, telecom operators, government agencies, or customer support.",
+      "description": "Impersonates recognized banks, telecom operators, government agencies, law enforcement, or customer support.",
       "recommendation": "Always contact customer care through verified official numbers found on the provider's official portal.",
       "patterns": [
         "\\b(?:message|calling|notice)\\s+from\\s+(?:sbi|hdfc|icici|axis|rbi|trai|income\\s+tax|bsnl|airtel|jio|amazon|flipkart|phonepe|paytm)\\b",
         "\\b(?:rbi|bank|income\\s+tax|police|cyber\\s+cell)\\s+(?:officer|official|department)\\b",
-        "\\b(?:sarkari\\s+vibhag|bank\\s+adhikari|bijli\\s+vibhag)\\s+(?:se\\s+suchna)?\\b"
+        "\\b(?:sarkari\\s+vibhag|bank\\s+adhikari|bijli\\s+vibhag)\\s+(?:se\\s+suchna)?\\b",
+        "\\b(?:ed|cbi|crime\\s+branch|cyber\\s+crime)\\s+officers?\\b",
+        "\\b(?:rbi\\s+guidelines|as\\s+per\\s+rbi)\\b"
       ],
       "flags": "gi",
       "languages": ["en", "hinglish"]
@@ -91,6 +96,100 @@
         "\\b(?:enter\\s+upi\\s+pin\\s+to\\s+receive|scan\\s+qr\\s+to\\s+receive\\s+money)\\b",
         "\\b(?:processing|registration|customs|delivery)\\s+fee\\s+of\\s+(?:rs\\.?|inr|₹)\\s*[\\d,]+\\b",
         "\\b(?:paise\\s+paane\\s+ke\\s+liye\\s+pin\\s+daalein|qr\\s+code\\s+scan\\s+karke\\s+paise\\s+lein)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_FAKE_CUSTOMER_CARE",
+      "name": "Fake Customer Care / Support Call-Back",
+      "severity": "high",
+      "description": "Claims to be a bank, support team or verification desk contacting you, and asks you to read out, reply with or confirm a code, PIN or card detail.",
+      "recommendation": "Banks do not call to collect codes or card details. Hang up and dial the number printed on your card or in the official app.",
+      "patterns": [
+        "\\b(?:this\\s+is\\s+[A-Za-z]+\\s+from|i\\s+am\\s+calling\\s+from|we\\s+are\\s+from)\\s+(?:the\\s+)?(?:bank|customer\\s+(?:care|support)|support\\s+team|verification\\s+(?:team|desk)|claims?\\s+department)\\b",
+        "\\b(?:reply|share|confirm|provide|read\\s+out)\\s+(?:with\\s+)?(?:the\\s+|your\\s+)?(?:(?:\\d+|six|four)[- ]?digit\\s+)?(?:code|otp|pin)\\s+(?:that\\s+we\\s+|we\\s+)?(?:just\\s+)?sent\\b",
+        "\\b(?:our|the)\\s+(?:verification|security|fraud)\\s+(?:desk|team|executive)\\b[^.\\n]{0,40}\\b(?:call|ring|contact|share|confirm)\\b",
+        "\\b(?:main|hum)\\s+(?:bank|company)\\s+se\\s+(?:bol|baat)\\s+rah[ah]\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_JOB_TASK_FEE",
+      "name": "Job / Task Fee Scam",
+      "severity": "high",
+      "description": "Offers work-from-home or task income and requires an upfront registration, training, activation or refundable security deposit.",
+      "recommendation": "A legitimate employer never charges you to start work. Do not pay any joining or registration fee.",
+      "patterns": [
+        "\\b(?:pay|deposit|send)\\s+(?:a\\s+)?(?:one[- ]time\\s+|refundable\\s+|small\\s+)?(?:registration|joining|training|activation)\\s+(?:fee|charge|amount)\\b",
+        "\\b(?:registration|joining|training|activation)\\s+(?:fee|charge)\\s+(?:of\\s+)?(?:rs\\.?|inr|₹)\\s*[\\d,]+\\b",
+        "\\b(?:refundable|security)\\s+deposit\\s+of\\s+(?:rs\\.?|inr|₹)\\s*[\\d,]+\\b[^.\\n]{0,40}\\b(?:onboarding|joining|start|work)\\b",
+        "\\b(?:work\\s+from\\s+home|part[- ]time\\s+job|data\\s+entry\\s+work|ghar\\s+se\\s+kaam)\\b[^.\\n]{0,80}\\b(?:fee|charge|deposit|charge\\s+dena)\\b",
+        "\\b(?:roz|daily)\\s+\\d{3,5}\\s*(?:kamayein|kamai|earn)\\b[^.\\n]{0,60}\\b(?:charge|fee|deposit)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_INVESTMENT_SCHEME",
+      "name": "Guaranteed-Return / Investment Scheme",
+      "severity": "high",
+      "description": "Promises guaranteed, fixed or doubled returns on an investment, often crypto or trading groups.",
+      "recommendation": "Guaranteed returns do not exist. Check any scheme against SEBI/RBI registrations before sending money.",
+      "patterns": [
+        "\\b(?:guarantee[ds]?|assured)\\s+(?:\\d+\\s*%|\\d+\\s*percent)\\s+(?:monthly|daily|weekly)?\\s*(?:returns?|profit|roi)\\b",
+        "\\b(?:double|triple)\\s+your\\s+(?:money|investment|capital|bitcoin|crypto)\\b",
+        "\\b(?:invest|deposit)\\s+(?:rs\\.?|inr|₹)?\\s*[\\d,]+\\s+(?:today|now)\\b[^.\\n]{0,40}\\b(?:receive|get)\\s+(?:rs\\.?|inr|₹)?\\s*[\\d,]+\\b",
+        "\\b(?:guaranteed|assured)\\s+(?:\\d+\\s*%)?[^.\\n]{0,20}\\b(?:monthly|daily)\\s+(?:return|profit|income)\\b",
+        "\\bgi(?:aranteed|ft)?\\s+(?:\\d+\\s*%)?\\s*(?:return|profit|munafa)\\b",
+        "\\bkoi\\s+risk\\s+nahi\\b[^.\\n]{0,40}\\b(?:paise|profit|return|kamayein)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_COURIER_FEE_TRAP",
+      "name": "Courier / Resale Delivery Fee Trap",
+      "severity": "high",
+      "description": "Claims a parcel, item or order is held and asks for a small handling, redelivery, customs or rescheduling fee before it is released.",
+      "recommendation": "Pay delivery charges only inside the official carrier or marketplace app, never to a link or number in a message.",
+      "patterns": [
+        "\\b(?:pay|transfer|send)\\s+(?:a\\s+)?(?:small\\s+|handling\\s+|redelivery\\s+|reschedule\\s+|customs\\s+|clearance\\s+)?(?:fee|charge|amount|duty)\\s+(?:of\\s+)?(?:rs\\.?|inr|₹)\\s*[\\d,]+\\s+(?:to\\s+)?(?:receive|collect|release|reschedule|dispatch|get)\\b",
+        "\\b(?:redelivery|reschedule|handling)\\s+(?:charge|fee)\\b",
+        "\\bparcel\\s+(?:is\\s+)?(?:on\\s+hold|held)\\b[^.\\n]{0,60}\\b(?:charge|fee|payment|pay)\\b",
+        "\\b(?:must|has\\s+to)\\s+be\\s+paid\\s+before\\s+(?:dispatch|delivery|release)\\b",
+        "\\b(?:item|parcel|package|order)\\s+(?:is\\s+)?(?:held|on\\s+hold)\\b[^.\\n]{0,60}\\b(?:fee|charge|pay)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_LOTTERY_COORDINATOR",
+      "name": "Lottery / Draw Claims-Agent",
+      "severity": "high",
+      "description": "Says your number was selected in a draw and routes you to a 'coordinator', 'agent' or WhatsApp contact to release winnings.",
+      "recommendation": "There is no prize to claim. Never pay or share details with a 'claims agent' who contacted you first.",
+      "patterns": [
+        "\\b(?:selected|shortlisted|chosen|matched)\\s+(?:in|by)\\s+(?:the\\s+|our\\s+)?(?:kbc|draw|lucky\\s+draw|bumper\\s+draw|lottery)\\b",
+        "\\b(?:kbc|kaun\\s+banega\\s+crorepati|lottery|draw)\\b[^.\\n]{0,60}\\b(?:coordinator|agent|claims?\\s+(?:agent|department)|whatsapp)\\b",
+        "\\b(?:contact|message|whatsapp)\\s+(?:our\\s+)?(?:claims?\\s+agent|coordinator)\\b",
+        "\\binaam\\s+(?:lene|paane)\\s+ke\\s+liye\\b[^.\\n]{0,40}\\b(?:whatsapp|number|call|sampark)\\b"
+      ],
+      "flags": "gi",
+      "languages": ["en", "hinglish"]
+    },
+    {
+      "id": "RULE_QR_CASHBACK_TRAP",
+      "name": "QR / Cashback Collection Trap",
+      "severity": "high",
+      "description": "Asks you to scan a QR code, share a UPI ID or send a QR image in order to receive cashback, a refund or a reversal.",
+      "recommendation": "Money received never requires a QR scan or your UPI PIN. Scanning a QR can only send money out.",
+      "patterns": [
+        "\\bscan\\s+(?:this\\s+|the\\s+)?qr\\b[^.\\n]{0,40}\\b(?:receive|get|claim|refund|cashback|amount)\\b",
+        "\\b(?:cashback|refund|reversal)\\b[^.\\n]{0,60}\\b(?:scan|qr\\s+code)\\b",
+        "\\b(?:share|send|confirm|upload)\\s+(?:a\\s+photo\\s+of\\s+)?(?:your\\s+)?(?:upi\\s+(?:id|pin)|qr\\s+code)\\b[^.\\n]{0,50}\\b(?:credit|receive|refund|cashback|amount)\\b",
+        "\\bqr\\s+(?:scan|code)\\s+(?:karke|karo|kar)\\b[^.\\n]{0,40}\\b(?:paise|paisa|refund|cashback)\\b"
       ],
       "flags": "gi",
       "languages": ["en", "hinglish"]

@@ -70,8 +70,8 @@ console.log("--- 1. Zero Remote Config dependency (bundled defaults) ---");
 {
   const state = getActiveRulesState();
   assert(state.source === "bundled", `Initial rule source is bundled (got ${state.source})`);
-  assert(state.rulesVersion === "1.0.0", `Bundled rulesVersion is 1.0.0 (got ${state.rulesVersion})`);
-  assert(state.ruleCount === 6, `Bundled payload has 6 rules (got ${state.ruleCount})`);
+  assert(state.rulesVersion === "1.2.0", `Bundled rulesVersion is 1.2.0 (got ${state.rulesVersion})`);
+  assert(state.ruleCount === 12, `Bundled payload has 12 rules (got ${state.ruleCount})`);
   assert(state.cloudEnabled === true, "Cloud enabled by default");
   assert(state.cloudRequestCap === 15, "Cloud cap defaults to 15");
 
@@ -147,7 +147,7 @@ console.log("\n--- 4. Fetch failure -> bundled ---");
   const state = await initRemoteConfig();
   assert(state.source === "bundled", `Fetch failure keeps bundled rules (got ${state.source})`);
   assert(String(state.lastError).startsWith("REMOTE_FETCH_FAILED"), `lastError reports the fetch failure (got ${state.lastError})`);
-  assert(state.payload.rules.length === 6, "Bundled rule count is untouched after a failed fetch");
+  assert(state.payload.rules.length === 12, "Bundled rule count is untouched after a failed fetch");
 }
 
 // ---------------------------------------------------------------------------
