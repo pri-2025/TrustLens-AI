@@ -229,13 +229,22 @@ Development-set note, before → after the Phase 4 rules (6 rules, v1.0.0 → 12
 
 ### Diagnostic table (development set, in-app `#/eval`)
 
-| Configuration | Precision | Recall | FNR | FPR | Accuracy |
-|---|---|---|---|---|---|
-| Rules only | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
-| Rules + Gemini Nano | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
-| Rules + Gemini Nano + cloud | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
+Single-run, in-browser `#/eval` measurements from a real Chrome profile on 2026-11-30, rules v1.2.0
+(12 rules), over all 46 development messages.
 
-The Nano and cloud rows need a real Chrome profile and are left as placeholders rather than guessed.
+| Configuration | TP | FN | FP | TN | Precision | Recall | FNR | FPR | Accuracy |
+|---|---|---|---|---|---|---|---|---|---|
+| Rules only | 23 | 1 | 1 | 21 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
+| Rules + Gemini Nano | 24 | 0 | 20 | 2 | 0.545 | 1.000 | 0.000 | 0.909 | 0.565 |
+| Rules + Gemini Nano + cloud | 24 | 0 | 19 | 3 | 0.558 | 1.000 | 0.000 | 0.864 | 0.587 |
+
+These rows are reported as measured, and they are **not** an improvement to quote as an accuracy gain. In both
+model runs the on-device stage marked 20 of the 22 legitimate messages `HIGH_RISK` or `SUSPICIOUS` (19 of 22 with
+cloud), most of them with no rule signal at all, so recall rises to 1.000 only by classifying almost everything
+as risky. The two model rows differ by one message because the pipeline returns the Nano verdict as soon as Nano
+answers and reaches the cloud stage only when the local stage produced no usable result. That behaviour of the
+Nano stage is unexplained and needs investigating before any model-tier number is used in a submission; the
+rules-only row above (and the held-out headline) is the only result this project currently stands behind.
 
 **Remaining errors, stated plainly.**
 
