@@ -24,7 +24,7 @@ must compile, and nested quantifiers (`(a+)+`, `(.*)*`) are rejected to prevent 
 1. Open <https://console.firebase.google.com> → your project → **Build → Remote Config**.
 2. Click **Add parameter** and create each one:
    - **`scam_rules_v1`** — Data type **String**; Default value: paste the whole contents of
-     `remote-config/scam_rules_v1.json` (v1.1.0, 7 rules, adds `RULE_DIGITAL_ARREST`).
+     `remote-config/scam_rules_v1.json` (v1.2.0, 12 rules, bundled) → push **v1.3.0** (13 rules, remote, adds `RULE_DIGITAL_ARREST`).
    - **`cloud_enabled`** — Type **Boolean**; Default `true`.
    - **`cloud_request_cap`** — Type **Number**; Default `15`.
 3. Click **Publish changes**.
@@ -42,11 +42,11 @@ Before publishing it reads **`v1.0.0 (bundled)` · 6 rules** — that difference
 1. Start the app (`npm run dev`) and note the badge: `v1.0.0 (bundled)`.
 2. In the app, paste this text and scan it — with the bundled rules it is classified without the new rule:
    > "This is CBI investigation. A narcotics parcel is held in your name, join the video call now."
-3. In the console, edit `scam_rules_v1`, change `rulesVersion` to `1.2.0`, and **Publish changes**.
+3. In the console, edit `scam_rules_v1`, change `rulesVersion` to `1.3.0`, and **Publish changes**.
 4. Back in the app, click **Refresh rules** (or wait for the real-time stream to push it).
-5. Badge now shows `v1.2.0 (remote)`; the routing trace has a `Rules Engine` line naming the version,
-   source, rule count and `updatedAt`. Re-scan the same text: `RULE_DIGITAL_ARREST` now fires and the
-   outcome is HIGH_RISK with the digital-arrest recommendation.
+5. Badge now shows `v1.3.0 (remote)`; the routing trace has a `Rules Engine` line naming the version,
+   source, rule count and `updatedAt`. Re-scan the same text: `RULE_DIGITAL_ARREST` now fires (it is the
+   13th rule, not present in the bundled v1.2.0 set) and the outcome is HIGH_RISK with the digital-arrest recommendation.
 
 ## 3. Kill-switch demo (30 seconds)
 
@@ -54,6 +54,15 @@ Before publishing it reads **`v1.0.0 (bundled)` · 6 rules** — that difference
 2. In the app choose **Balanced** + **Force Cloud** and scan.
 3. The trace shows `Cloud Kill-Switch`; result is `RULES_ONLY`; quota is untouched. No network call is made.
 4. Set it back to **true** and publish.
+
+## 3b. Rollback table (new)
+
+| Goal | Do this |
+|---|---|
+| Undo a rules change | Remote Config → **Version history** → pick the previous version → **Roll back** → **Publish**. |
+| Disable cloud instantly (safest emergency lever) | Set `cloud_enabled` = `false`, publish. Clients pick it up on next launch/refresh. |
+| Force clients back to bundled rules | Delete the `scam_rules_v1` parameter (or publish JSON that fails validation) **and** have the tester clear site data — otherwise the cached copy (tier 2) stays active by design. `clearCachedRules()` is exposed for a dev console call. |
+| Full local reset | DevTools → Application → Local Storage → delete `trustlens_cached_rules_v1`, reload.
 
 ## 4. Bad-payload demo (proves whole-payload rejection)
 

@@ -36,3 +36,4 @@ dist-ssr
 
 # release artifact (attach to a GitHub Release, never commit)
 trustlens-extension.zip
+.firebase/

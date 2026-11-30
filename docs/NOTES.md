@@ -281,11 +281,11 @@ Secrets stay in `.env.local` only.
 
 ### 7.1 What the docs claim, and where each claim comes from
 - `README.md` is written from the code, not from intent: inference modes and model constants from
-  `src/firebase.ts` (lines 40-44, 272-284), call sites from `src/pipeline.ts` (222, 368, 379), PII patterns
+  `src/firebase.ts` (lines 40-44, 276-293), call sites from `src/pipeline.ts` (222, 292, 463), PII patterns
   from `src/pii.ts`, App Check modes from `src/firebase.ts` (133, 165, 196), Remote Config from
   `src/remoteConfig.ts` (312-334), hosting headers from `firebase.json`.
-- The evaluation section is copied from `eval/RESULTS.md` (rules-only). Nano and cloud rows are left as
-  `TODO_FILL_FROM_EVAL_PAGE` on purpose — no estimates.
+- The evaluation section is copied from `eval/RESULTS.md` (rules-only). No Nano or cloud row estimates are
+  pre-filled; those are machine-specific and filled in from `#/eval`.
 - The "no rule fires" behaviour is documented as the limitation it is: without Nano or cloud, an
   English/Hinglish message with zero signals reads **Low Indicators**; unsupported scripts read **Can't Tell**.
   *(Superseded in Phase 4: the rules-only fallback now returns Can't Tell whenever no model ran, so

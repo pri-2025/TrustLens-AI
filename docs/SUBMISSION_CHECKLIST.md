@@ -9,7 +9,7 @@ Deadline: **30 Nov 2026, 2:00 PM PST** (1 Dec 2026, 3:30 AM IST). Verify each ro
 |---|---|---|---|
 | 1 | Public GitHub repo | ✅ | <https://github.com/pri-2025/TrustLens-AI> — open in a private window to confirm it is public. |
 | 2 | Open-source license visible in the About section | ⚠️ **verify** | `LICENSE` is the full Apache-2.0 text (201 lines incl. appendix) and `package.json` says `"license": "Apache-2.0"`. GitHub must show **Apache-2.0** in About → if it still says "View license" or nothing, the detection has not refreshed; re-check after a minute, and as a last resort add `SPDX-License-Identifier: Apache-2.0` to the top of the LICENSE file. |
-| 3 | Firebase AI Logic imported **and called at runtime** | ✅ | Import: `src/firebase.ts` lines 1–8 (`firebase/ai`: `getAI`, `GoogleAIBackend`, `getGenerativeModel`, `InferenceMode`) and 11 (`firebase/app-check`); Remote Config at `src/remoteConfig.ts` line 312. Calls: `getGenerativeModel(...ONLY_ON_DEVICE)` `src/firebase.ts:272`, `(...ONLY_IN_CLOUD)` `src/firebase.ts:284`, `generateContent` at `src/pipeline.ts:222` (cloud), `src/pipeline.ts:368` and `:379` (on-device). |
+| 3 | Firebase AI Logic imported **and called at runtime** | ✅ | Import: `src/firebase.ts` lines 1–8 (`firebase/ai`: `getAI`, `GoogleAIBackend`, `getGenerativeModel`, `InferenceMode`) and 11 (`firebase/app-check`); Remote Config at `src/remoteConfig.ts` line 312. Calls: `getGenerativeModel(...ONLY_ON_DEVICE)` `src/firebase.ts:276`, `(...ONLY_IN_CLOUD)` `src/firebase.ts:293`, `generateContent` at `src/pipeline.ts:222` (cloud), `src/pipeline.ts:292` and `:463` (on-device). |
 | 4 | App Check in use (debug tokens accepted) | ✅ / ⚠️ | Implemented with two explicit modes (`src/firebase.ts:133` debug provider, `:165` reCAPTCHA Enterprise) and a token awaited before any cloud call (`ensureAppCheckToken`, `src/firebase.ts:196`). **You must still** register a debug token in the console so a live cloud call returns 200 (see step 5 below). |
 | 5 | ≤ 3-minute public YouTube demo, in English | ❌ **todo** | Script: [`DEMO.md`](../DEMO.md). Record, upload as **Public** or **Unlisted** (public is safer for judging), then replace `TODO_YOUTUBE_LINK` in the README. |
 | 6 | Hosted URL (strongly encouraged) | ✅ | Live at <https://trustlens-ai-2325f.web.app> (mirror `…firebaseapp.com`), linked from the README header, redeployed with the current UI. App Check on that domain: `Ready (recaptcha)`, token acquired via the `TL-AI-Web` reCAPTCHA Enterprise key; a consented cloud scan completes. |
@@ -40,7 +40,7 @@ Deadline: **30 Nov 2026, 2:00 PM PST** (1 Dec 2026, 3:30 AM IST). Verify each ro
 > output is schema-validated and grounded, and a deterministic high-risk combination can never be
 > overridden by the model.
 >
-> On 46 synthetic messages the rules tier reaches 0.93 precision at 0.58 recall; the misses are published.
+> On 46 synthetic messages (the development set) the rules tier reaches 0.958 precision and 0.958 recall after the rules iteration (v1.2.0); the held-out set (30 messages, never used for tuning) shows 1.000 precision at 0.600 recall with 0% FPR, and the misses are published.
 
 **"Built with" list (Devpost tag field):**
 `react` · `typescript` · `vite` · `firebase` · `firebase-ai-logic` · `gemini-nano` · `gemini` ·

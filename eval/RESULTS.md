@@ -1,6 +1,6 @@
 # TrustLens AI — Rules-Only Evaluation
 
-Generated: 2026-11-30T09:16:23.897Z
+Generated: 2026-11-30T12:42:05.666Z
 
 **Engine:** deterministic rules only (`src/rules.ts` + `src/language.ts` + `src/classify.ts`), bundled rule set, no Gemini Nano and no cloud. All messages are synthetic; domains are RFC 2606 reserved names and all numbers are fake.
 

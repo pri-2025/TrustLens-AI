@@ -128,10 +128,10 @@ and triggered through the on-device model helpers (`initializeDeviceModel`).
 **What this app does.** It creates *two explicit models* and orchestrates the tiers itself:
 
 - on-device model — `getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE })` in
-  [`src/firebase.ts`](src/firebase.ts) (line 272-275), called from
-  [`src/pipeline.ts`](src/pipeline.ts) lines 368 and 379;
+  [`src/firebase.ts`](src/firebase.ts) (line 276), called from
+  [`src/pipeline.ts`](src/pipeline.ts) lines 292 and 463;
 - cloud model — `getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams: { model, generationConfig } })`
-  in [`src/firebase.ts`](src/firebase.ts) line 284, called from [`src/pipeline.ts`](src/pipeline.ts) line 222.
+  in [`src/firebase.ts`](src/firebase.ts) line 293, called from [`src/pipeline.ts`](src/pipeline.ts) line 222 (cloud generateContent) / 292 (on-device generateContent).
 
 This is deliberate, and it is the main design decision of the project: an automatic
 `prefer_on_device` fallback could silently send a private message to the cloud when Nano is unavailable,

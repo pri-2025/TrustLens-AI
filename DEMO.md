@@ -3,7 +3,9 @@
 **Target length:** 2:55–3:00 (hard limit is 3:00). English, public on YouTube.
 **Setup before recording:** `npm run dev`, App Check healthy (`Ready (debug)` / `Token: Yes`), Gemini Nano
 `AVAILABLE` if possible, `cloud_enabled=true` published, rules at **v1.2.0 (bundled)** so the Remote Config
-push later is visible, and `#/eval` already run once in another tab so the numbers are on screen.
+push later is visible (starts at v1.2.0), and `#/eval` already run once in another tab so the numbers are on screen.
+
+**Note:** The push will update rules to **v1.3.0 (remote)** with 13 rules adding `RULE_DIGITAL_ARREST`.
 
 Times are cumulative; the bracketed text is what is on screen at that moment.
 
@@ -60,12 +62,25 @@ Times are cumulative; the bracketed text is what is on screen at that moment.
 
 1. Point at the badge: **v1.2.0 (bundled) · 12 rules**.
 2. In the Firebase console (already open, template ready), publish `scam_rules_v1` **v1.3.0**; back in
-   the app click **Refresh rules** → badge flips to **v1.3.0 (remote) · 13 rules**.
+   the app click **Refresh rules** → badge flips to **v1.3.0 (remote) · 13 rules** (adds `RULE_DIGITAL_ARREST`).
 3. Scan the custom text (paste it):
    > "This is CBI investigation. A narcotics parcel is held in your name, join the video call now."
-   Result: **High Risk** with the digital-arrest recommendation — a rule that did not exist a minute ago.
+   Result: **High Risk** with the digital-arrest recommendation — `RULE_DIGITAL_ARREST` now fires,
+     a rule that did not exist in the bundled v1.2.0 set.
 4. Optional 5 s: flip `cloud_enabled` to `false`, publish, scan again → trace shows **Cloud Kill-Switch**.
    > "One switch turns cloud inference off for every user, and the app keeps working locally."
+
+## 2:30–3:00 — Evaluation and honest limits (30 s)
+
+[Cut to the `#/eval` table, or a README screenshot of it.]
+
+> "This is measured, not claimed. On 46 synthetic messages — 22 of them legitimate — the rules tier
+> got 93% precision but only 58% recall: it missed 10 scams, mostly politely worded social engineering.
+> That gap is exactly why the language-model tiers exist, and those rows are filled in from a real run,
+> not estimated.
+>
+> TrustLens AI is Apache-2.0 on GitHub. It's a Chrome web app and side panel extension, and it's
+> deliberately honest: Low Indicators is not a promise that a message is safe."
 
 ## 2:30–3:00 — Evaluation and honest limits (30 s)
 
