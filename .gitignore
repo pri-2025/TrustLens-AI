@@ -11,6 +11,7 @@ node_modules
 dist
 dist-web
 dist-extension
+dist-pages
 dist-ssr
 .test-dist
 *.local
