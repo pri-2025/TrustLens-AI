@@ -194,19 +194,40 @@ What the code actually does:
 
 ## Evaluation
 
-Measured with the rules-only tier (identical in every privacy mode) on **two** sets, on reserved example
-domains and fake numbers. Reproduce with `npm run eval`; full output, per-category tables and every
-misclassified message are in [`eval/RESULTS.md`](eval/RESULTS.md).
+### Headline: the held-out set
 
-| Set | Messages | Scam / legit | Precision | Recall | FNR | FPR | Accuracy |
+These are the honest numbers. `eval/holdout.json` holds **30 synthetic messages (15 scams / 15 legit)** that
+were written *before* the Phase 4 rule changes and were never used to tune them. Reserved example domains,
+fake numbers, rules-only tier (the layer that behaves identically in every privacy mode).
+
+**Rules-only is deliberately the high-precision first tier of a cascade, not a classifier on its own.** On the
+held-out set it caught **9 of 15 scams with 0 false positives**, and returned **`CANT_TELL` for 21 of the 30
+messages**. Those 21 are the ones meant to escalate to Gemini Nano and, where permitted and consented, to the
+cloud model: a rules-only `CANT_TELL` is a hand-off, not a safety verdict.
+
+| Held-out set | Messages | Scam / legit | Precision | Recall | FNR | FPR | Accuracy |
 |---|---|---|---|---|---|---|---|
-| Original dataset (`eval/dataset.json`, used during development) | 46 | 24 / 22 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
-| Held-out set (`eval/holdout.json`, written before the Phase 4 rules) | 30 | 15 / 15 | 1.000 | 0.600 | 0.400 | 0.000 | 0.800 |
+| Rules only | 30 | 15 / 15 | 1.000 | 0.600 | 0.400 | 0.000 | 0.800 |
 
-`HIGH_RISK`/`SUSPICIOUS` count as flagged; `CANT_TELL` does not. Before Phase 4 the bundled rules scored
-0.933 / 0.583 / 0.417 / 0.045 / 0.761 on the original dataset (6 rules, v1.0.0). Phase 4 broadened the bundled
-set to 12 rules (v1.2.0) for fake customer care, job/task fees, guaranteed-return schemes, courier/resale
-fees, lottery coordinators and QR/cashback traps, and made "no rule fires, no model ran" report `CANT_TELL`.
+`HIGH_RISK`/`SUSPICIOUS` count as flagged; `CANT_TELL` does not. Reproduce both sets with `npm run eval`;
+per-category tables and every misclassified message are in [`eval/RESULTS.md`](eval/RESULTS.md).
+
+### Development set (the rules were improved after inspecting its misses, so its scores are optimistic)
+
+`eval/dataset.json` — 46 messages (24 scam / 22 legit) used while developing the rules. It is **not** an
+independent measurement: Phase 4 read this set's misses and then broadened the bundled rules from 6 to 12
+(v1.2.0 — fake customer care, job/task fees, guaranteed-return schemes, courier/resale fees, lottery
+coordinators, QR/cashback traps) and made "no rule fires, no model ran" report `CANT_TELL`. Its scores are
+kept for reproducibility, not as a claim about unseen messages.
+
+| Development set | Messages | Scam / legit | Precision | Recall | FNR | FPR | Accuracy |
+|---|---|---|---|---|---|---|---|
+| Rules only | 46 | 24 / 22 | 0.958 | 0.958 | 0.042 | 0.045 | 0.957 |
+
+Development-set note, before → after the Phase 4 rules (6 rules, v1.0.0 → 12 rules, v1.2.0):
+0.933 / 0.583 / 0.417 / 0.045 / 0.761 → 0.958 / 0.958 / 0.042 / 0.045 / 0.957.
+
+### Diagnostic table (development set, in-app `#/eval`)
 
 | Configuration | Precision | Recall | FNR | FPR | Accuracy |
 |---|---|---|---|---|---|
@@ -214,23 +235,22 @@ fees, lottery coordinators and QR/cashback traps, and made "no rule fires, no mo
 | Rules + Gemini Nano | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
 | Rules + Gemini Nano + cloud | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE | TODO_FILL_FROM_EVAL_PAGE |
 
-(The three-configuration table is the in-app `#/eval` run over `eval/dataset.json`; the Nano and cloud rows
-need a real Chrome profile and are left as placeholders rather than guessed.)
+The Nano and cloud rows need a real Chrome profile and are left as placeholders rather than guessed.
 
 **Remaining errors, stated plainly.**
 
-- Original dataset — 1 missed scam (`S15`: a disconnection threat phrased as "your supply will be cut off,
-  contact the billing officer", where the cut-off phrase is not tied to a recognised utility noun) and 1
-  false positive (`L08`: "You do not need to enter your PIN to receive money" is safety advice that reads
-  like a PIN request).
 - Held-out set — 6 of 15 scams produced no rule signal: `H01` (fake "verification desk" call-back),
   `H07` ("Diwali bumper draw" + claims agent, where the sentence break defeats the proximity window),
   `H08` ("registration charge dena hoga" in Hinglish word order), `H09` (a Hinglish bill threat whose
   "connection kat jayega" is separated from "aapka bijli"), `H12` (card reactivation asking to confirm
   number/expiry/CVV) and `H14` (remote-access app + refund). These are reported, not fixed: the held-out
   set was written before the rule changes and was deliberately not used to tune them.
-- Both sets are small (46 and 30 self-authored messages); they are smoke tests, not benchmarks, and the
-  author overlap means blind spots can still coincide.
+- Development set — 1 missed scam (`S15`: a disconnection threat phrased as "your supply will be cut off,
+  contact the billing officer", where the cut-off phrase is not tied to a recognised utility noun) and 1
+  false positive (`L08`: "You do not need to enter your PIN to receive money" is safety advice that reads
+  like a PIN request).
+- Caveats, applying to both sets: they are small (30 and 46 messages), fully synthetic, and written by the
+  same team that wrote the rules, so shared blind spots are likely. These are smoke tests, not benchmarks.
 
 ### What happens when no rule fires
 
