@@ -2,12 +2,15 @@
  * Phase 3 — Core Detection Pipeline (Production Hardened)
  *
  * Enforces:
- * 1. App Check Verification: Checks diagnostic state before calling cloud.
+ * 1. App Check Verification: blocks when App Check is misconfigured and AWAITS a token
+ *    (getToken) before the first cloud request; never skips or bypasses enforcement.
  * 2. Remote Config Cloud Kill-Switch & Dynamic Quota: cloud_enabled and cloud_request_cap.
- * 3. Dual-Model Cascade: gemini-2.0-flash-lite -> gemini-2.0-flash (10s timeout, max 2 models).
- * 4. PII Redaction & Truncation (2000 chars) with explicit preview.
- * 5. Grounding Checks & JSON Schema Validation.
- * 6. Non-override invariant for high-precision critical combos.
+ * 3. Dual-Model Cascade from src/firebase.ts (gemini-3.5-flash-lite -> gemini-3.8-flash),
+ *    10s timeout per attempt; a 404/model-not-found skips to the next model without retry.
+ * 4. Explicit consent gate for EVERY cloud call (balanced, cloud-assisted and forced cloud).
+ * 5. PII Redaction & Truncation (2000 chars) with explicit preview.
+ * 6. Grounding Checks & JSON Schema Validation.
+ * 7. Non-override invariant for high-precision critical combos.
  */
 
 import { redactPii, detectPii } from "./pii";
@@ -16,7 +19,12 @@ import { detectLanguage, type DetectedLanguage } from "./language";
 import {
   getLocalGenerativeModel,
   getCloudGenerativeModel,
-  getAppCheckDiagnostic
+  getAppCheckDiagnostic,
+  ensureAppCheckToken,
+  setCloudModelUsed,
+  CLOUD_MODEL_CASCADE,
+  CLOUD_TIMEOUT_MS,
+  MAX_CLOUD_INPUT_CHARS
 } from "./firebase";
 import { getActiveRulesState } from "./remoteConfig";
 
@@ -47,6 +55,8 @@ export interface DetectionResult {
   truncated: boolean;
   durationMs: number;
   trace: TraceStep[];
+  /** Cloud model that actually answered, or null when no cloud call succeeded. */
+  cloudModel: string | null;
   error?: string;
 }
 
@@ -56,7 +66,6 @@ export interface PipelineOptions {
   forceCloud?: boolean;
 }
 
-const MAX_CLOUD_INPUT_CHARS = 2000;
 let cloudRequestCounter = 0;
 
 export function getCloudSessionUsage() {
@@ -167,56 +176,122 @@ export function validateAndParseAiOutput(
   }
 }
 
-// 2 models at most, 10s per attempt, ~25s worst case
-const CLOUD_CASCADE_MODELS = [
-  "gemini-2.0-flash-lite",
-  "gemini-2.0-flash"
-];
+type CloudErrorKind = "model-missing" | "auth" | "transient" | "fatal";
 
-async function callCloudWithCascade(prompt: string, trace: TraceStep[]): Promise<string> {
+/** Classifies a cloud failure so the cascade retries the right things. */
+export function classifyCloudError(err: any): CloudErrorKind {
+  const msg = String(err?.message || err);
+  const code = String(err?.code || "").toLowerCase();
+  const lower = msg.toLowerCase();
+
+  if (
+    /\b404\b/.test(msg) ||
+    lower.includes("not found") ||
+    lower.includes("not_found") ||
+    lower.includes("no longer available") ||
+    lower.includes("is not supported") ||
+    lower.includes("does not exist") ||
+    code.includes("not-found")
+  ) {
+    return "model-missing";
+  }
+
+  if (
+    /\b401\b/.test(msg) ||
+    /\b403\b/.test(msg) ||
+    lower.includes("unauthenticated") ||
+    lower.includes("permission_denied") ||
+    lower.includes("permission denied") ||
+    lower.includes("app check") ||
+    code.includes("unauthenticated") ||
+    code.includes("permission-denied")
+  ) {
+    return "auth";
+  }
+
+  if (
+    /\b(429|500|502|503|504)\b/.test(msg) ||
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("try again")
+  ) {
+    return "transient";
+  }
+
+  return "fatal";
+}
+
+function shortError(err: any): string {
+  return String(err?.message || err).replace(/\s+/g, " ").slice(0, 160);
+}
+
+/** At most two models, 10s per attempt. Returns the text plus which model answered. */
+async function callCloudWithCascade(
+  prompt: string,
+  trace: TraceStep[]
+): Promise<{ text: string; model: string }> {
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-  let lastErr: any;
+  let lastErr: any = null;
 
-  for (const modelName of CLOUD_CASCADE_MODELS) {
+  for (const modelName of CLOUD_MODEL_CASCADE) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         trace.push({
           step: "Cloud Inference",
-          detail: `Calling ${modelName} (attempt ${attempt}/2, timeout 10s)…`,
+          detail: `Calling ${modelName} (attempt ${attempt}/2, timeout ${CLOUD_TIMEOUT_MS / 1000}s)…`,
           status: "info"
         });
         const model = getCloudGenerativeModel(modelName);
         const result = await model.generateContent(prompt);
-        return result.response.text();
+        const text = result.response.text();
+        setCloudModelUsed(modelName);
+        return { text, model: modelName };
       } catch (err: any) {
         lastErr = err;
-        const msg = String(err?.message || err);
-        const isTransient =
-          msg.includes("500") || msg.includes("503") ||
-          msg.toLowerCase().includes("timeout") ||
-          msg.includes("high demand") || msg.includes("try again");
+        const kind = classifyCloudError(err);
+        const summary = shortError(err);
 
-        if (isTransient && attempt < 2) {
+        if (kind === "model-missing") {
+          trace.push({
+            step: "Model Not Found (404)",
+            detail: `${modelName} is not available to this project (${summary}). Skipping to the next model without retrying.`,
+            status: "error"
+          });
+          break;
+        }
+
+        if (kind === "auth") {
+          trace.push({
+            step: "Cloud Auth Error",
+            detail: `${modelName} rejected the request (${summary}). This is an App Check / API key / AI Logic enablement problem, not a model problem, so other models are not tried.`,
+            status: "error"
+          });
+          throw err;
+        }
+
+        if (kind === "transient" && attempt < 2) {
           trace.push({
             step: "Cloud Retry",
-            detail: `${modelName} transient issue. Retrying in 2s…`,
+            detail: `${modelName}: transient error (${summary}). Retrying in 2s…`,
             status: "warning"
           });
           await sleep(2000);
-        } else if (isTransient) {
-          trace.push({
-            step: "Cloud Cascade",
-            detail: `${modelName} unavailable. Cascading to next model…`,
-            status: "warning"
-          });
-          break;
-        } else {
-          throw err;
+          continue;
         }
+
+        trace.push({
+          step: kind === "transient" ? "Cloud Cascade" : "Cloud Error",
+          detail: `${modelName} failed (${summary}). ${kind === "transient" ? "Cascading to the next model…" : "Trying the next model…"}`,
+          status: "warning"
+        });
+        break;
       }
     }
   }
-  throw lastErr;
+
+  throw lastErr ?? new Error("All cloud models failed");
 }
 
 function buildPrompt(safeText: string): string {
@@ -404,23 +479,46 @@ export async function runDetectionPipeline(
     );
   }
 
-  // 6. App Check Diagnostic Pre-Flight Check
-  const appCheckDiag = getAppCheckDiagnostic();
-  if (appCheckDiag.status === "error") {
+  // 6. App Check Pre-Flight: misconfiguration blocks cloud, and a real token is awaited.
+  const preflight = getAppCheckDiagnostic();
+  if (preflight.status === "error") {
     trace.push({
       step: "App Check Guard",
-      detail: `Blocked: ${appCheckDiag.message} (Code: ${appCheckDiag.errorCode}).`,
+      detail: `Blocked: ${preflight.message} (code: ${preflight.errorCode}). No cloud request was made.`,
       status: "error"
     });
     const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
     const res = makeResult(
       outcome, rulesResult.matchedSignals,
-      `Cloud inference blocked by App Check: ${appCheckDiag.message}`,
+      `Cloud inference blocked by App Check: ${preflight.message}`,
       "RULES_ONLY", piiTypes, false, langResult.language, langResult.label, false, startTime, trace
     );
-    res.error = `App Check misconfiguration: ${appCheckDiag.message}`;
+    res.error = `App Check misconfiguration (${preflight.errorCode}): ${preflight.message}`;
     return res;
   }
+
+  const tokenDiag = await ensureAppCheckToken();
+  if (tokenDiag.status === "error" || !tokenDiag.acquired) {
+    trace.push({
+      step: "App Check Token",
+      detail: `Blocked: no App Check token (code: ${tokenDiag.errorCode}). No cloud request was made.`,
+      status: "error"
+    });
+    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    const res = makeResult(
+      outcome, rulesResult.matchedSignals,
+      `Cloud inference blocked: App Check token not acquired (${tokenDiag.errorCode}).`,
+      "RULES_ONLY", piiTypes, false, langResult.language, langResult.label, false, startTime, trace
+    );
+    res.error = `App Check token not acquired (${tokenDiag.errorCode}): ${tokenDiag.message}`;
+    return res;
+  }
+
+  trace.push({
+    step: "App Check Token",
+    detail: `Token acquired (mode: ${tokenDiag.mode}). Cloud requests carry the X-Firebase-AppCheck header.`,
+    status: "success"
+  });
 
   // 7. PII Redaction & Truncation
   const { redactedText, detectedTypes } = redactPii(trimmed);
@@ -438,24 +536,24 @@ export async function runDetectionPipeline(
     });
   }
 
-  // 8. Consent Gate (Balanced Mode)
-  if (options.privacyMode === "balanced" && !options.forceCloud) {
-    const consentGranted = options.requestCloudConsent
-      ? await options.requestCloudConsent(textToSend)
-      : false;
+  // 8. Consent Gate: every cloud call needs explicit consent (balanced, cloud-assisted, forced cloud).
+  const consentGranted = options.requestCloudConsent
+    ? await options.requestCloudConsent(textToSend)
+    : false;
 
-    if (!consentGranted) {
-      trace.push({
-        step: "Cloud Consent",
-        detail: "User declined cloud inference. Returning local rules result.",
-        status: "skipped"
-      });
-      const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
-      return makeResult(
-        outcome, rulesResult.matchedSignals, "", "RULES_ONLY",
-        piiTypes, false, langResult.language, langResult.label, false, startTime, trace
-      );
-    }
+  if (!consentGranted) {
+    trace.push({
+      step: "Cloud Consent",
+      detail: options.requestCloudConsent
+        ? "User declined cloud inference. Returning local rules result."
+        : "No consent handler available. Cloud inference blocked.",
+      status: "skipped"
+    });
+    const outcome = classifyFromRules(rulesResult.matchedSignals, langResult.language);
+    return makeResult(
+      outcome, rulesResult.matchedSignals, "", "RULES_ONLY",
+      piiTypes, false, langResult.language, langResult.label, false, startTime, trace
+    );
   }
 
   // 9. Execute Cloud Request
@@ -468,7 +566,7 @@ export async function runDetectionPipeline(
     });
 
     const cloudPrompt = buildPrompt(textToSend);
-    const rawCloudResponse = await callCloudWithCascade(cloudPrompt, trace);
+    const { text: rawCloudResponse, model: answeringModel } = await callCloudWithCascade(cloudPrompt, trace);
 
     const { parsed } = validateAndParseAiOutput(rawCloudResponse, trimmed);
     let finalOutcome = parsed?.outcome || classifyFromRules(rulesResult.matchedSignals, langResult.language);
@@ -479,7 +577,7 @@ export async function runDetectionPipeline(
 
     trace.push({
       step: "Cloud Inference Complete",
-      detail: `Outcome: ${finalOutcome}.`,
+      detail: `${answeringModel} answered. Outcome: ${finalOutcome}.`,
       status: "success"
     });
 
@@ -488,10 +586,12 @@ export async function runDetectionPipeline(
       parsed?.recommendation || ""
     ].filter(Boolean);
 
-    return makeResult(
+    const cloudResult = makeResult(
       finalOutcome, rulesResult.matchedSignals, parsed?.summary || "",
       "CLOUD", piiTypes, piiRedacted, langResult.language, langResult.label, isTruncated, startTime, trace, recs
     );
+    cloudResult.cloudModel = answeringModel;
+    return cloudResult;
   } catch (cloudErr: any) {
     const errMsg = String(cloudErr?.message || cloudErr);
     trace.push({
@@ -546,7 +646,8 @@ function makeResult(
     rulesSource: rulesState.source,
     truncated,
     durationMs: Math.round(performance.now() - startTime),
-    trace
+    trace,
+    cloudModel: null
   };
 }
 
@@ -574,6 +675,7 @@ function makeErrorResult(
     truncated: false,
     durationMs: Math.round(performance.now() - startTime),
     trace,
+    cloudModel: null,
     error: message
   };
 }

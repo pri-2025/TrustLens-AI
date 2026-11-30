@@ -3,6 +3,7 @@ import {
   checkGeminiNanoReadiness,
   triggerModelDownload,
   getAppCheckDiagnostic,
+  ensureAppCheckToken,
   type NanoReadinessReport,
   type AppCheckDiagnostic
 } from "./firebase.ts";
@@ -173,7 +174,10 @@ export default function App() {
     refreshReadiness();
     initRemoteConfig().then((state) => setRulesState(state));
     const unsubscribe = subscribeToRulesState((state) => setRulesState(state));
-    setAppCheckDiag(getAppCheckDiagnostic());
+    // App Check is initialized lazily; acquire a token up front so the diagnostic is real.
+    ensureAppCheckToken()
+      .then(setAppCheckDiag)
+      .catch(() => setAppCheckDiag(getAppCheckDiagnostic()));
     return () => unsubscribe();
   }, []);
 
@@ -244,7 +248,8 @@ export default function App() {
     const currentDiag = getAppCheckDiagnostic();
     setAppCheckDiag(currentDiag);
 
-    if (currentDiag.status === "error" && (inferenceToggle === "FORCE_CLOUD" || privacyMode === "cloud-assisted")) {
+    // Every non-local mode may reach the cloud, so App Check must be healthy for all of them.
+    if (currentDiag.status === "error" && privacyMode !== "local-only") {
       setErrorMsg(`Cloud blocked: App Check error (${currentDiag.errorCode}). ${currentDiag.message}`);
       return;
     }
@@ -333,7 +338,7 @@ export default function App() {
         </div>
 
         {/* App Check Diagnostics Pill (No tokens exposed) */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <span style={{ color: "#94a3b8" }}>App Check:</span>
           <span style={{
             padding: "2px 7px", borderRadius: 10, fontWeight: 600,
@@ -343,8 +348,14 @@ export default function App() {
           }}>
             {appCheckDiag.status === "ready" ? `Ready (${appCheckDiag.mode})` : `Error: ${appCheckDiag.errorCode || "Init"}`}
           </span>
+          <span style={{ color: appCheckDiag.acquired ? "#6ee7b7" : "#fcd34d" }} title={appCheckDiag.message}>
+            Token: {appCheckDiag.acquired ? "Yes" : "No"}
+          </span>
+          {appCheckDiag.errorCode && (
+            <span style={{ color: "#fda4af" }}>err: {appCheckDiag.errorCode}</span>
+          )}
           <span style={{ color: "#64748b" }}>
-            Token: {appCheckDiag.acquired ? "Acquired" : "Pending"}
+            Cloud model: {appCheckDiag.cloudModel || "—"}
           </span>
         </div>
       </section>
@@ -663,6 +674,7 @@ export default function App() {
                 Inference Source: <strong>{result.inferenceSource}</strong> &nbsp;·&nbsp; {result.durationMs}ms
                 &nbsp;·&nbsp; Rules: v{result.rulesVersion} ({result.rulesSource})
                 &nbsp;·&nbsp; Lang: {result.languageLabel}
+                {result.cloudModel && ` · Cloud: ${result.cloudModel}`}
                 {result.piiRedacted && " · PII Redacted"}
                 {result.truncated && " · Truncated (2000 chars)"}
               </div>

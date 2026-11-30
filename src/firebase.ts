@@ -7,44 +7,55 @@ import {
   type AI,
   type GenerativeModel
 } from "firebase/ai";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  getToken,
+  type AppCheck
+} from "firebase/app-check";
 
+/**
+ * App Check is configured by an EXPLICIT mode. There is no silent fallback:
+ *  - "debug"     -> debug provider (App Check debug-token interception). Localhost dev + MV3 extension.
+ *                   MV3 blocks remote scripts, so reCAPTCHA cannot load on chrome-extension://.
+ *  - "recaptcha" -> ReCaptchaEnterpriseProvider with VITE_RECAPTCHA_SITE_KEY. Hosted web build.
+ * If the mode or its key is missing/placeholder, cloud inference is blocked (never skipped).
+ *
+ * IMPORTANT: no token value is ever stored in the diagnostic state or logged.
+ */
 export type AppCheckMode = "debug" | "recaptcha";
 
 export interface AppCheckDiagnostic {
   status: "ready" | "error" | "unconfigured";
   mode: AppCheckMode | "unknown";
+  /** true only after an App Check token was actually obtained from the SDK */
   acquired: boolean;
   errorCode: string | null;
   message: string;
+  /** name of the last cloud model that successfully answered (null until then) */
+  cloudModel: string | null;
 }
 
-// Global App Check Diagnostic State (Safe: contains no token values)
+/** Cloud cascade: at most two models, both verified against the AI Logic model table (Nov 2026). */
+export const CLOUD_MODEL_CASCADE = ["gemini-3.5-flash-lite", "gemini-3.8-flash"] as const;
+/** Per-attempt timeout for cloud inference. */
+export const CLOUD_TIMEOUT_MS = 10_000;
+/** Max characters of redacted text ever sent to the cloud. */
+export const MAX_CLOUD_INPUT_CHARS = 2000;
+
+// Placeholder key for the debug provider: the SDK's debug-token interception swaps
+// the reCAPTCHA exchange for a debug-token exchange, so this key is never used for attestation.
+const DEBUG_PLACEHOLDER_SITE_KEY = "debug-placeholder-key";
+
 let appCheckDiagnostic: AppCheckDiagnostic = {
   status: "unconfigured",
   mode: "unknown",
   acquired: false,
   errorCode: null,
-  message: "App Check not yet initialized"
+  message: "App Check not initialized yet",
+  cloudModel: null
 };
 
-// Configure App Check debug token BEFORE any App Check initialization
-// Debug provider automatically intercepts token calls when self.FIREBASE_APPCHECK_DEBUG_TOKEN is active.
-const appCheckMode = (import.meta.env.VITE_APPCHECK_MODE || "debug").toLowerCase() as AppCheckMode;
-
-if (typeof self !== "undefined") {
-  if (appCheckMode === "debug") {
-    const configuredToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
-    // Set boolean true or registered string UUID before initializeAppCheck runs
-    (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN =
-      configuredToken && configuredToken !== "true" ? configuredToken : true;
-  } else {
-    // Ensure debug token is explicitly cleared in recaptcha mode
-    delete (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN;
-  }
-}
-
-// Read Firebase Web configuration from Vite environment variables
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -55,74 +66,101 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
-// Singleton instances
 let appInstance: FirebaseApp | null = null;
 let aiInstance: AI | null = null;
-let appCheckInstance: any = null;
+let appCheckInstance: AppCheck | null = null;
 
 export function getAppCheckDiagnostic(): AppCheckDiagnostic {
   return appCheckDiagnostic;
 }
 
-/**
- * Explicit App Check Initialization:
- * Supports VITE_APPCHECK_MODE = "debug" | "recaptcha"
- * - "debug": Uses debug token exchange (for localhost dev and Chrome MV3 extension).
- * - "recaptcha": Uses ReCaptchaEnterpriseProvider with VITE_RECAPTCHA_SITE_KEY (for hosted production web).
- *
- * Never silently skips or bypasses enforcement.
- */
-export function ensureAppCheckInitialized(app: FirebaseApp): void {
-  if (appCheckInstance || typeof window === "undefined") {
-    return;
-  }
+export function setCloudModelUsed(modelName: string): void {
+  appCheckDiagnostic = { ...appCheckDiagnostic, cloudModel: modelName };
+}
 
-  const mode = (import.meta.env.VITE_APPCHECK_MODE || "debug").toLowerCase();
+/** Reads the configured mode without applying any default. */
+export function getConfiguredAppCheckMode(): string {
+  return String(import.meta.env.VITE_APPCHECK_MODE || "").trim().toLowerCase();
+}
+
+/**
+ * Initializes App Check exactly once. Returns the resulting diagnostic; never throws.
+ * Must run before any AI Logic call (getFirebaseApp() calls it).
+ */
+export function ensureAppCheckInitialized(app: FirebaseApp): AppCheckDiagnostic {
+  if (appCheckInstance) return appCheckDiagnostic;
+
+  const mode = getConfiguredAppCheckMode();
+
+  if (mode !== "debug" && mode !== "recaptcha") {
+    appCheckDiagnostic = {
+      ...appCheckDiagnostic,
+      status: "error",
+      mode: "unknown",
+      acquired: false,
+      errorCode: mode ? "INVALID_APPCHECK_MODE" : "APPCHECK_MODE_MISSING",
+      message: mode
+        ? `VITE_APPCHECK_MODE="${mode}" is invalid. Use "debug" (localhost / extension) or "recaptcha" (hosted web).`
+        : `VITE_APPCHECK_MODE is not set. Use "debug" (localhost / extension) or "recaptcha" (hosted web). Cloud inference is blocked until App Check is configured.`
+    };
+    return appCheckDiagnostic;
+  }
 
   try {
     if (mode === "debug") {
-      const debugToken = (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN;
-      if (!debugToken) {
+      const configuredToken = String(
+        import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || ""
+      ).trim();
+
+      // Without a registered debug token the SDK cannot attest. Do not continue.
+      if (!configuredToken) {
         appCheckDiagnostic = {
+          ...appCheckDiagnostic,
           status: "error",
           mode: "debug",
           acquired: false,
           errorCode: "DEBUG_TOKEN_MISSING",
-          message: "VITE_APPCHECK_MODE=debug but self.FIREBASE_APPCHECK_DEBUG_TOKEN is not set."
+          message:
+            "App Check mode is \"debug\" but VITE_FIREBASE_APPCHECK_DEBUG_TOKEN is empty. Put the debug token UUID registered under App Check > Apps > Manage debug tokens in .env.local."
         };
-        return;
+        return appCheckDiagnostic;
       }
 
-      // ReCaptchaEnterpriseProvider activates the internal debug provider when debug token is present
-      const placeholderKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY || "debug-placeholder-key";
+      // The global must be assigned BEFORE initializeAppCheck() runs.
+      (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN =
+        configuredToken === "true" ? true : configuredToken;
+
       appCheckInstance = initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(placeholderKey),
+        provider: new ReCaptchaEnterpriseProvider(DEBUG_PLACEHOLDER_SITE_KEY),
         isTokenAutoRefreshEnabled: true
       });
 
       appCheckDiagnostic = {
+        ...appCheckDiagnostic,
         status: "ready",
         mode: "debug",
-        acquired: true,
         errorCode: null,
-        message: "Debug provider initialized. Debug UUID will be exchanged for App Check JWT."
+        message:
+          "Debug provider initialized. The debug token is exchanged for an App Check JWT (it must be registered in the Firebase console)."
       };
+    } else {
+      const recaptchaKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY || "").trim();
 
-      if (import.meta.env.DEV) {
-        console.log("[TrustLens] Firebase App Check initialized in DEBUG mode.");
-      }
-    } else if (mode === "recaptcha") {
-      const recaptchaKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
-      if (!recaptchaKey || recaptchaKey.includes("your_recaptcha")) {
+      if (!recaptchaKey || /your_recaptcha|placeholder/i.test(recaptchaKey)) {
         appCheckDiagnostic = {
+          ...appCheckDiagnostic,
           status: "error",
           mode: "recaptcha",
           acquired: false,
-          errorCode: "MISSING_RECAPTCHA_KEY",
-          message: "VITE_APPCHECK_MODE=recaptcha requires a valid VITE_RECAPTCHA_SITE_KEY."
+          errorCode: "RECAPTCHA_KEY_MISSING",
+          message:
+            "App Check mode is \"recaptcha\" but VITE_RECAPTCHA_SITE_KEY is missing or still a placeholder. Set the reCAPTCHA Enterprise site key for the Hosting domain."
         };
-        return;
+        return appCheckDiagnostic;
       }
+
+      // Make sure no stale debug token can hijack the real provider.
+      delete (self as any).FIREBASE_APPCHECK_DEBUG_TOKEN;
 
       appCheckInstance = initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(recaptchaKey),
@@ -130,30 +168,78 @@ export function ensureAppCheckInitialized(app: FirebaseApp): void {
       });
 
       appCheckDiagnostic = {
+        ...appCheckDiagnostic,
         status: "ready",
         mode: "recaptcha",
-        acquired: true,
         errorCode: null,
         message: "reCAPTCHA Enterprise provider initialized."
-      };
-    } else {
-      appCheckDiagnostic = {
-        status: "error",
-        mode: "unknown",
-        acquired: false,
-        errorCode: "INVALID_APPCHECK_MODE",
-        message: `Invalid VITE_APPCHECK_MODE "${mode}". Must be "debug" or "recaptcha".`
       };
     }
   } catch (err: any) {
     appCheckDiagnostic = {
+      ...appCheckDiagnostic,
       status: "error",
       mode: mode as AppCheckMode,
       acquired: false,
-      errorCode: "APPCHECK_INIT_FAILED",
-      message: err?.message || String(err)
+      errorCode: err?.code ? `APPCHECK_INIT_FAILED:${err.code}` : "APPCHECK_INIT_FAILED",
+      message: `initializeAppCheck() threw: ${err?.message || String(err)}`
     };
   }
+
+  return appCheckDiagnostic;
+}
+
+/**
+ * Awaits an actual App Check token before the first cloud request.
+ * Updates (never logs) the diagnostic with "acquired" + an error code only.
+ */
+export async function ensureAppCheckToken(): Promise<AppCheckDiagnostic> {
+  let app: FirebaseApp;
+  try {
+    app = getFirebaseApp();
+  } catch (err: any) {
+    appCheckDiagnostic = {
+      ...appCheckDiagnostic,
+      status: "error",
+      acquired: false,
+      errorCode: "FIREBASE_INIT_FAILED",
+      message: err?.message || String(err)
+    };
+    return appCheckDiagnostic;
+  }
+
+  ensureAppCheckInitialized(app);
+
+  if (appCheckDiagnostic.status === "error" || !appCheckInstance) {
+    return appCheckDiagnostic;
+  }
+
+  try {
+    const result = await getToken(appCheckInstance, false);
+    const token = String(result?.token || "");
+    appCheckDiagnostic = token
+      ? {
+          ...appCheckDiagnostic,
+          status: "ready",
+          acquired: true,
+          errorCode: null
+        }
+      : {
+          ...appCheckDiagnostic,
+          acquired: false,
+          errorCode: "APPCHECK_TOKEN_EMPTY",
+          message: "App Check returned an empty token."
+        };
+  } catch (err: any) {
+    appCheckDiagnostic = {
+      ...appCheckDiagnostic,
+      acquired: false,
+      errorCode: err?.code ? `APPCHECK_TOKEN_FAILED:${err.code}` : "APPCHECK_TOKEN_FAILED",
+      message: `App Check token exchange failed: ${err?.message || String(err)}`
+    };
+  }
+
+  return appCheckDiagnostic;
 }
 
 export function getFirebaseApp(): FirebaseApp {
@@ -163,10 +249,11 @@ export function getFirebaseApp(): FirebaseApp {
       appInstance = existingApps[0];
     } else {
       if (!firebaseConfig.apiKey) {
-        throw new Error("Firebase API Key is missing. Check your .env.local configuration.");
+        throw new Error("Firebase API key is missing. Check your .env.local configuration.");
       }
       appInstance = initializeApp(firebaseConfig);
     }
+    // App Check must be initialized before the first AI Logic call.
     ensureAppCheckInitialized(appInstance);
   }
   return appInstance;
@@ -189,13 +276,10 @@ export function getLocalGenerativeModel(): GenerativeModel {
 }
 
 /**
- * Cloud Generative Model
- * Models aligned with Firebase AI Logic official documentation:
- * Primary: gemini-2.0-flash-lite (fastest, lightweight)
- * Secondary: gemini-2.0-flash
- * maxOutputTokens = 512, timeout = 10s per attempt
+ * Cloud generative model. Only the models in CLOUD_MODEL_CASCADE are used
+ * (see src/pipeline.ts). maxOutputTokens 512 keeps the JSON answer short.
  */
-export function getCloudGenerativeModel(modelName = "gemini-2.0-flash-lite"): GenerativeModel {
+export function getCloudGenerativeModel(modelName: string = CLOUD_MODEL_CASCADE[0]): GenerativeModel {
   const ai = getAIService();
   return getGenerativeModel(
     ai,
@@ -210,7 +294,7 @@ export function getCloudGenerativeModel(modelName = "gemini-2.0-flash-lite"): Ge
       }
     },
     {
-      timeout: 10000 // 10s per attempt
+      timeout: CLOUD_TIMEOUT_MS
     }
   );
 }

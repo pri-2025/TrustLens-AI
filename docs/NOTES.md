@@ -99,7 +99,12 @@ This enables the TrustLens AI **Routing Trace UI** (e.g. `Rules: 2 signals → G
     - `chrome://flags/#optimization-guide-on-device-model` -> `Enabled BypassPerfRequirement`
   - In `chrome://components`, verify "Optimization Guide On Device Model" is present and up to date.
 
-### 1.8 App Check Configuration (Web & Development)
+### 1.8 App Check Configuration (superseded, see §5)
+
+> The snippet below is the Phase 0 sketch. The implemented contract is the explicit
+> `VITE_APPCHECK_MODE` in §5.1 — there is no implicit debug fallback.
+
+#### Original Phase 0 sketch
 - **Package:** `firebase/app-check`.
 - **Local Development / Debug Tokens:**
   ```typescript
@@ -184,3 +189,55 @@ This enables the TrustLens AI **Routing Trace UI** (e.g. `Rules: 2 signals → G
 │  - India-Aware Actionable Safety Advice                     │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+---
+
+## 5. Phase 3 Addendum (30 November 2026)
+
+### 5.1 Model availability (checked against firebase.google.com/docs/ai-logic/models)
+
+The whole `gemini-2.0-*` family was **shut down on 1 June 2026**, and `gemini-2.5-flash` requests are
+auto-routed to newer models from 1 December 2026. A cascade built on `gemini-2.0-flash-lite` /
+`gemini-2.0-flash` therefore cannot work. Current, billing-free, text models used by TrustLens AI:
+
+| Role | Model | Notes |
+|---|---|---|
+| Primary | `gemini-3.5-flash-lite` | stable, general use |
+| Fallback | `gemini-3.8-flash` | stable, stronger, slower |
+
+`CLOUD_MODEL_CASCADE`, `CLOUD_TIMEOUT_MS` (10s/attempt) and `MAX_CLOUD_INPUT_CHARS` (2000) live in
+`src/firebase.ts` so the pipeline, UI and tests cannot drift apart.
+
+### 5.2 App Check contract
+
+`VITE_APPCHECK_MODE` is required and has exactly two values:
+
+| Mode | Provider | Used by | Debug global |
+|---|---|---|---|
+| `debug` | `ReCaptchaEnterpriseProvider` + debug-token interception | `npm run dev` (localhost) and `build:extension` | `self.FIREBASE_APPCHECK_DEBUG_TOKEN` set from `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`, assigned immediately before `initializeAppCheck()` |
+| `recaptcha` | `ReCaptchaEnterpriseProvider` with `VITE_RECAPTCHA_SITE_KEY` | `build:web` (Firebase Hosting) | deleted |
+
+Missing mode, missing/placeholder key, or an empty debug token ⇒ `status: "error"` and cloud is
+**blocked** (local rules still answer). There is no silent fallback and no way for the app to skip
+App Check. `ensureAppCheckToken()` awaits `getToken()` and records only `acquired` + an error code;
+no token value is stored in state, logged, or rendered.
+
+MV3 cannot load remote scripts, so reCAPTCHA is impossible on `chrome-extension://`; the extension
+target therefore forces `debug`. This is a documented platform limitation, not a bug.
+
+### 5.3 Build targets
+
+| Command | Mode file | Output | base |
+|---|---|---|---|
+| `npm run build:web` | `.env.web` (`recaptcha`) | `dist-web/` | `/` |
+| `npm run build:extension` | `.env.extension` (`debug`) | `dist-extension/` | `./` |
+
+MV3 files (`manifest.json`, `background.js`) live in `public-extension/` and are copied only into the
+extension build. The web build has no public dir and is served by `firebase.json`.
+
+### 5.4 Test harness
+
+`npm test` → `tests/run-tests.mjs` bundles the real sources with esbuild, aliasing the four `firebase/*`
+packages to `tests/mocks/firebase-sdk.mjs` and replacing `import.meta.env` with a static dev config.
+The former `patch-test-dist.mjs` / committed `.test-dist/` workflow (and `tests/synthetic-eval.mjs`,
+which re-implemented the PII/rules logic instead of importing it) has been removed.

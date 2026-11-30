@@ -1,16 +1,16 @@
 /**
  * Comprehensive Synthetic Test Suite for Phase 2 Hardened Engine
- * Runs against Vite-built ES modules in test-dist/
+ * Imports the real TypeScript sources; tests/run-tests.mjs bundles them with esbuild.
  */
 
-import { redactPii, detectPii } from "../test-dist/pii.js";
-import { evaluateRules, isNegatedWarning } from "../test-dist/rules.js";
-import { detectLanguage } from "../test-dist/language.js";
+import { redactPii, detectPii } from "../src/pii.ts";
+import { evaluateRules, isNegatedWarning } from "../src/rules.ts";
+import { detectLanguage } from "../src/language.ts";
 import {
   classifyFromRules,
   isHighPrecisionCriticalCombo,
   validateAndParseAiOutput
-} from "../test-dist/pipeline.js";
+} from "../src/pipeline.ts";
 
 let passCount = 0;
 let failCount = 0;

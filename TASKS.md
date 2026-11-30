@@ -30,12 +30,12 @@
 - [x] Implement deterministic rules and Gemini Nano readiness check.
 - [x] Implement local-only and cloud-only inference handlers.
 - [x] Build PoC UI with routing trace and status indicators.
-- [x] Bundle minimal Chrome MV3 extension manifest in `dist/`.
+- [x] Bundle minimal Chrome MV3 extension manifest.
 - [x] Deliver `docs/PHASE1_REPORT.md`.
 
 ---
 
-## Phase 2: Core Scam Detection Engine (Hardening) [/]
+## Phase 2: Core Scam Detection Engine (Hardening) [x]
 - [x] PII detection & redaction engine (`src/pii.ts`): Indian phone numbers, UPI IDs, emails, Aadhaar, PAN, bank accounts, IFSC, OTP tokens.
 - [x] Enhanced deterministic rules (`src/rules.ts`): Urgency, credentials, rewards, impersonation, links/APKs, payment requests.
 - [x] Language detection: English, Hinglish heuristics, unsupported script detection.
@@ -43,23 +43,26 @@
 - [x] Prompt injection defense: `<MESSAGE>` delimiters, structured JSON parsing, grounding validation.
 - [x] Hybrid routing pipeline (`src/pipeline.ts`): Local-only, Balanced (with consent gate), Cloud-assisted.
 - [x] Cloud safety: Session request cap, message length truncation notice, dual-model cascade with fast timeouts.
-- [x] Comprehensive synthetic test suite (`tests/`): Every rule, legit messages, tricky PII, injection attempts, language tests.
-- [x] Updated UI (`src/App.tsx`): 12+ synthetic sample dropdown, Force Local / Force Cloud / Auto toggle, instant rules feedback, redacted preview in consent modal.
+- [x] Synthetic test suites (`tests/`): every rule, legit messages, tricky PII, injection attempts, language tests.
+- [x] Updated UI (`src/App.tsx`): 12 synthetic sample dropdown, Force Local / Force Cloud / Auto toggle, instant rules feedback, redacted preview in consent modal.
 - [x] Deliver `docs/PHASE2_REPORT.md`.
 
 ---
 
-## Phase 3: Firebase Platform Integration [ ]
-- [ ] Firebase Remote Config integration:
-  - [ ] Fetch scam-pattern rule updates dynamically from Remote Config.
-  - [ ] Fall back gracefully to local bundled rules if offline or fetch fails.
-  - [ ] Display active rules version in UI.
-- [ ] App Check production validation:
-  - [ ] Verify reCAPTCHA Enterprise provider on hosted domain.
-- [ ] Anonymous Feedback (Optional Scope):
-  - [ ] Anonymous Auth + Firestore feedback rating (Helpful / Incorrect / Unsure).
-  - [ ] Zero message text storage guarantee.
-- [!] **PHASE 3 GATE:** Remote Config and feedback verification.
+## Phase 3: Firebase Platform Integration [/]
+- [x] App Check: explicit `VITE_APPCHECK_MODE=debug|recaptcha`, no silent fallback, blocked cloud on misconfiguration.
+- [x] App Check: token (`getToken`) awaited before the first cloud request; diagnostic shows mode / token / error code / answering model.
+- [x] Cloud cascade rebuilt on live models (`gemini-3.5-flash-lite` → `gemini-3.8-flash`); 404 skips without retry, 10s per attempt.
+- [x] Consent gate now covers balanced, cloud-assisted and forced cloud; cloud payload is redacted text capped at 2000 chars.
+- [x] Verified pipeline behaviour with a mocked network layer (`npm test`, 44 + 33 assertions).
+- [x] Dual build targets: `build:web` (`dist-web/`, recaptcha) and `build:extension` (`dist-extension/`, debug, MV3 CSP).
+- [x] `firebase.json` for Firebase Hosting (SPA rewrite + CSP and security headers).
+- [x] Apache-2.0 `LICENSE` repaired (previously MIT/Babel text); repo freed of committed build output.
+- [ ] Remote Config integration verified end-to-end (code exists in `src/remoteConfig.ts`; console setup and fetch not yet run).
+  - [ ] Publish `scam_rules_v1`, `cloud_enabled`, `cloud_request_cap` in the console.
+  - [ ] Confirm remote → cache → bundled fallback order in a browser.
+- [ ] reCAPTCHA Enterprise provider verified on the hosted domain.
+- [!] **PHASE 3 GATE:** Remote Config verification + first successful hosted cloud scan.
 
 ---
 
@@ -74,8 +77,10 @@
 
 ---
 
-## Phase 5: Production Build, Extension & Deployment [ ]
-- [ ] Production build optimization (`npm run build`).
-- [ ] Chrome MV3 Extension testing in unpacked developer mode.
-- [ ] Deploy web version to Firebase Hosting (`firebase deploy`).
-- [ ] Final README.md polish with demo video link and hosting URL.
+## Phase 5: Production Build, Extension & Deployment [/]
+- [x] Production build split into web and extension targets.
+- [ ] Chrome MV3 Extension verified by loading `dist-extension/` unpacked (manual: Chrome needed).
+- [ ] Deploy web version to Firebase Hosting (`firebase deploy --only hosting`).
+- [ ] README.md rewrite (still describes the Phase 1 project: 2 privacy modes, 3-model cascade, 15s timeouts).
+- [ ] Demo script + ≤3 minute public YouTube video.
+- [ ] Submission checklist: LICENSE visible in About, App Check enforcement, Firebase AI Logic called at runtime, hosting URL, text description, video link.
