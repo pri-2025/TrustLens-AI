@@ -2,8 +2,7 @@
 
 **Paste a suspicious payment message; get a categorical verdict, the evidence behind it, and exactly what left your device.**
 
-[Watch the 3-minute demo]([TODO_YOUTUBE_LINK](https://www.youtube.com/watch?v=d7p27ms0ikw)) · [Try the hosted web app](https://trustlens-ai-2325f.web.app) · [Mirror](https://trustlens-ai-2325f.firebaseapp.com) · [Evaluation numbers](#evaluation)
-[Watch the 3-minute demo]() · [Try the hosted web app](https://trustlens-ai-2325f.web.app) · [Mirror](https://trustlens-ai-2325f.firebaseapp.com) · [Evaluation numbers](#evaluation)
+[Watch the 3-minute demo](https://www.youtube.com/watch?v=d7p27ms0ikw) · [Try the hosted web app](https://trustlens-ai-2325f.web.app) · [Mirror](https://trustlens-ai-2325f.firebaseapp.com) · [Evaluation numbers](#evaluation)
 
 **Hosted at** <https://trustlens-ai-2325f.web.app> and <https://trustlens-ai-2325f.firebaseapp.com> (same Firebase Hosting deployment, two domains).
 
